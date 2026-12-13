@@ -1021,4 +1021,144 @@ impl PdfDocument for PdfiumDocument {
             .map_err(|e| PdfError::EditFailed(e.to_string()))?;
         Ok(())
     }
+
+    fn reorder_page(&mut self, from_index: usize, to_index: usize) -> Result<(), PdfError> {
+        let count = self.page_count();
+        if from_index >= count || to_index >= count {
+            return Err(PdfError::InvalidPage(from_index.max(to_index)));
+        }
+        if from_index == to_index {
+            return Ok(());
+        }
+        let mut order: Vec<usize> = (0..count).collect();
+        let moved = order.remove(from_index);
+        order.insert(to_index, moved);
+
+        let pdfium = init_pdfium()?;
+        let mut new_doc = pdfium
+            .create_new_pdf()
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        for (dst, &src) in order.iter().enumerate() {
+            new_doc
+                .pages_mut()
+                .copy_page_from_document(&self.doc, src as u16, dst as u16)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        }
+        self.doc = new_doc;
+        Ok(())
+    }
+
+    fn rotate_single_page(&mut self, page_index: usize, delta_cw_90: i32) -> Result<(), PdfError> {
+        let idx = u16::try_from(page_index).map_err(|_| PdfError::InvalidPage(page_index))?;
+        let mut page = self
+            .doc
+            .pages_mut()
+            .get(idx)
+            .map_err(|_| PdfError::InvalidPage(page_index))?;
+        let cur = match page.rotation().unwrap_or(PdfPageRenderRotation::None) {
+            PdfPageRenderRotation::None => 0i32,
+            PdfPageRenderRotation::Degrees90 => 1,
+            PdfPageRenderRotation::Degrees180 => 2,
+            PdfPageRenderRotation::Degrees270 => 3,
+        };
+        let next = match (cur + delta_cw_90).rem_euclid(4) {
+            1 => PdfPageRenderRotation::Degrees90,
+            2 => PdfPageRenderRotation::Degrees180,
+            3 => PdfPageRenderRotation::Degrees270,
+            _ => PdfPageRenderRotation::None,
+        };
+        page.set_rotation(next);
+        Ok(())
+    }
+
+    fn duplicate_page(&mut self, page_index: usize) -> Result<(), PdfError> {
+        let count = self.page_count();
+        if page_index >= count {
+            return Err(PdfError::InvalidPage(page_index));
+        }
+        let pdfium = init_pdfium()?;
+        let mut new_doc = pdfium
+            .create_new_pdf()
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        let mut dst = 0u16;
+        for src in 0..count {
+            new_doc
+                .pages_mut()
+                .copy_page_from_document(&self.doc, src as u16, dst)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            dst += 1;
+            if src == page_index {
+                new_doc
+                    .pages_mut()
+                    .copy_page_from_document(&self.doc, src as u16, dst)
+                    .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+                dst += 1;
+            }
+        }
+        self.doc = new_doc;
+        Ok(())
+    }
+
+    fn extract_pages_to_file(
+        &self,
+        page_indices: &[usize],
+        dest_path: &Path,
+    ) -> Result<(), PdfError> {
+        if page_indices.is_empty() {
+            return Err(PdfError::EditFailed(
+                "No se seleccionó ninguna página para extraer.".to_string(),
+            ));
+        }
+        let count = self.page_count();
+        let pdfium = init_pdfium()?;
+        let mut new_doc = pdfium
+            .create_new_pdf()
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        for (dst, &src) in page_indices.iter().enumerate() {
+            if src >= count {
+                return Err(PdfError::InvalidPage(src));
+            }
+            new_doc
+                .pages_mut()
+                .copy_page_from_document(&self.doc, src as u16, dst as u16)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        }
+        new_doc
+            .save_to_file(dest_path)
+            .map_err(|e| PdfError::SaveFailed(e.to_string()))
+    }
+
+    fn add_page_numbers(&mut self, prefix: &str) -> Result<(), PdfError> {
+        let count = self.page_count();
+        let font = self.doc.fonts_mut().helvetica();
+        let color = PdfColor::new(75, 85, 99, 255);
+        for i in 0..count {
+            let mut page = self
+                .doc
+                .pages()
+                .get(i as u16)
+                .map_err(|_| PdfError::InvalidPage(i))?;
+            let page_w = page.width().value;
+            let label = if prefix.trim().is_empty() {
+                format!("{} / {}", i + 1, count)
+            } else {
+                format!("{} {} / {}", prefix.trim(), i + 1, count)
+            };
+            let mut text_obj = PdfPageTextObject::new(&self.doc, label, font, PdfPoints::new(10.0))
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            text_obj
+                .set_fill_color(color)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            let est_w = text_obj.width().map(|w| w.value).unwrap_or(40.0);
+            text_obj
+                .translate(PdfPoints::new((page_w - est_w) / 2.0), PdfPoints::new(20.0))
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            page.objects_mut()
+                .add_text_object(text_obj)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            page.regenerate_content()
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        }
+        Ok(())
+    }
 }

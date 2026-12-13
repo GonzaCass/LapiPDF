@@ -20,6 +20,8 @@
 - **Regla física interactiva**: Estilo *Recortes de Windows* — arrástrala, gírala con la rueda del mouse y acopla trazos de lápiz o resaltador en línea recta perfecta.
 - **Dibujo y anotaciones**: Lápiz vectorial, líneas, rectángulos, resaltador multicolor y sellos (`APROBADO`, `CONFIDENCIAL`, `BORRADOR`, `REVISADO`).
 - **Deshacer y Rehacer (`Ctrl+Z` / `Ctrl+Y`)**: Historial multi-paso sin pérdida para ediciones, dibujos, firmas y cambios de páginas.
+- **Mesa de trabajo «Organizar páginas»**: Vista dedicada para arrastrar y soltar hojas, rotar páginas individuales, duplicar, eliminar, insertar páginas en blanco, unir otros PDFs, extraer páginas seleccionadas y numerar páginas.
+- **Actualizaciones automáticas**: Comprueba nuevas versiones en GitHub Releases y descarga/instala la actualización en un clic.
 - **Gestión de páginas**: Añade páginas en blanco, elimina páginas y combina otros documentos PDF.
 - **Exportación completa**: Exporta a **Microsoft Word (`.docx`)**, **Microsoft Excel (`.xlsx`)**, **PNG** (página actual o todas en alta resolución), **texto plano (`.txt`)** o copia **PDF**.
 - **Impresión propia (`Ctrl+P`)**: Diálogo nativo de vista previa e impresión integrado sin depender de Adobe Reader.
@@ -29,8 +31,8 @@
 
 Descarga la última versión estable desde [GitHub Releases](https://github.com/GonzaCass/LapiPDF/releases/latest):
 
-- **Instalador Windows**: `LapiPDF-Setup-0.5.2.exe`
-- **Versión Portable (ZIP)**: `LapiPDF-0.5.2-Portable.zip`
+- **Instalador Windows**: `LapiPDF-Setup-0.6.0.exe`
+- **Versión Portable (ZIP)**: `LapiPDF-0.6.0-Portable.zip`
 
 ## Arquitectura
 

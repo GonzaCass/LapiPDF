@@ -19,6 +19,9 @@
       </div>
 
       <div class="titlebar-right">
+        <button class="update-pill hidden" id="btn-update-available" title="Hay una nueva versión disponible">
+          <span id="update-pill-text">↑ Actualizar</span>
+        </button>
         <button class="ghost-btn" id="btn-open" title="Abrir PDF (Ctrl+O)">
           <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
           <span>Abrir</span>
@@ -33,6 +36,9 @@
         </button>
         <button class="icon-btn" id="btn-print" title="Imprimir (Ctrl+P)" disabled>
           <svg viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-check-update" title="Buscar actualizaciones">
+          <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
         <select id="theme-select" class="theme-select" title="Tema visual">
           <option value="system">Sistema</option>
@@ -91,6 +97,11 @@
             <span>Firmar</span>
           </button>
         </div>
+
+        <button class="toggle-pill" id="btn-organize-toggle" title="Mesa de trabajo para organizar, arrastrar, rotar, duplicar, unir y extraer páginas">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Organizar</span>
+        </button>
 
         <button class="toggle-pill" id="btn-ruler-toggle" title="Mostrar u ocultar la regla física (estilo Recortes de Windows) para subrayar y trazar líneas rectas">
           <svg viewBox="0 0 24 24"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></svg>
@@ -167,6 +178,25 @@
         <div class="viewport hidden" id="viewport">
           <div class="pages-container" id="pages-container"></div>
         </div>
+
+        <!-- Dedicated Organize Pages Light-Table Workbench -->
+        <section class="organizer hidden" id="organizer">
+          <div class="organizer-bar">
+            <div class="context-group">
+              <strong>Organizar páginas</strong>
+              <span class="org-hint" id="org-sel-count">Arrastra las hojas para reordenarlas</span>
+            </div>
+            <div class="context-group">
+              <button class="btn-mini" id="org-add-blank">+ Página en blanco</button>
+              <button class="btn-mini" id="org-merge-pdf">+ Unir PDF</button>
+              <button class="btn-mini" id="org-page-numbers"># Numerar</button>
+              <button class="btn-mini" id="org-extract" disabled>Extraer selección</button>
+              <button class="btn-mini danger-outline" id="org-delete-sel" disabled>Eliminar selección</button>
+              <button class="btn-subtle" id="org-close">Volver al lector</button>
+            </div>
+          </div>
+          <div class="organizer-grid" id="organizer-grid"></div>
+        </section>
 
         <!-- Microsoft Snipping Tool-style Virtual Physical Ruler -->
         <div class="virtual-ruler hidden" id="virtual-ruler">
@@ -336,6 +366,26 @@
           <div class="modal-actions">
             <button class="btn-secondary" id="btn-sig-cancel">Cancelar</button>
             <button class="btn-primary" id="btn-sig-save">Guardar y usar firma</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Update Modal -->
+    <div class="modal-backdrop hidden" id="modal-update">
+      <div class="modal">
+        <div class="modal-header">
+          <h2 id="update-modal-title">Actualización de LapiPDF</h2>
+          <button class="pill-icon" id="btn-close-update">
+            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p id="update-version-summary" style="margin-bottom:10px;"></p>
+          <pre id="update-notes" class="update-notes"></pre>
+          <div class="modal-actions">
+            <button class="btn-secondary" id="btn-update-later">Más tarde</button>
+            <button class="btn-primary hidden" id="btn-update-install">Descargar e instalar</button>
           </div>
         </div>
       </div>

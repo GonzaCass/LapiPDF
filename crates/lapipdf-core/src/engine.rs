@@ -376,6 +376,25 @@ pub trait PdfDocument {
         norm_rect: NormalizedRect,
         image_bytes: &[u8],
     ) -> Result<(), PdfError>;
+
+    /// Move a page from `from_index` to `to_index` (drag-and-drop page reordering).
+    fn reorder_page(&mut self, from_index: usize, to_index: usize) -> Result<(), PdfError>;
+
+    /// Rotate a single page by `delta_cw_90` quarter-turns (e.g. +1 = 90° CW, -1 = 90° CCW).
+    fn rotate_single_page(&mut self, page_index: usize, delta_cw_90: i32) -> Result<(), PdfError>;
+
+    /// Duplicate the page at `page_index` right after it.
+    fn duplicate_page(&mut self, page_index: usize) -> Result<(), PdfError>;
+
+    /// Extract the specified 0-based page indices into a brand new PDF file.
+    fn extract_pages_to_file(
+        &self,
+        page_indices: &[usize],
+        dest_path: &Path,
+    ) -> Result<(), PdfError>;
+
+    /// Stamp clean page numbers at the bottom-center of every page.
+    fn add_page_numbers(&mut self, prefix: &str) -> Result<(), PdfError>;
 }
 
 #[cfg(test)]

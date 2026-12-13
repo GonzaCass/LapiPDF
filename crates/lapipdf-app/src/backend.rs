@@ -721,6 +721,93 @@ impl BackendState {
         Ok(Some(added))
     }
 
+    pub fn reorder_page(
+        &mut self,
+        tab_id: u64,
+        from_index: usize,
+        to_index: usize,
+    ) -> Result<(), String> {
+        let tab = self
+            .tab_by_id_mut(tab_id)
+            .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+        tab.push_undo_snapshot();
+        tab.doc
+            .reorder_page(from_index, to_index)
+            .map_err(|e| e.to_string())?;
+        tab.refresh_structure();
+        tab.modified = true;
+        tab.revision += 1;
+        Ok(())
+    }
+
+    pub fn rotate_single_page(
+        &mut self,
+        tab_id: u64,
+        page_idx: usize,
+        delta_cw_90: i32,
+    ) -> Result<(), String> {
+        let tab = self
+            .tab_by_id_mut(tab_id)
+            .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+        tab.push_undo_snapshot();
+        tab.doc
+            .rotate_single_page(page_idx, delta_cw_90)
+            .map_err(|e| e.to_string())?;
+        tab.refresh_structure();
+        tab.modified = true;
+        tab.revision += 1;
+        Ok(())
+    }
+
+    pub fn duplicate_page(&mut self, tab_id: u64, page_idx: usize) -> Result<usize, String> {
+        let tab = self
+            .tab_by_id_mut(tab_id)
+            .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+        tab.push_undo_snapshot();
+        tab.doc
+            .duplicate_page(page_idx)
+            .map_err(|e| e.to_string())?;
+        tab.refresh_structure();
+        tab.modified = true;
+        tab.revision += 1;
+        Ok(tab.page_sizes.len())
+    }
+
+    pub fn extract_pages_dialog(
+        &self,
+        tab_id: u64,
+        page_indices: &[usize],
+    ) -> Result<Option<String>, String> {
+        let tab = self
+            .tab_by_id(tab_id)
+            .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+        let stem = tab.title.trim_end_matches(".pdf");
+        let Some(dest) = rfd::FileDialog::new()
+            .set_file_name(&format!("{stem}_extraido.pdf"))
+            .add_filter("Documento PDF", &["pdf"])
+            .save_file()
+        else {
+            return Ok(None);
+        };
+        tab.doc
+            .extract_pages_to_file(page_indices, &dest)
+            .map_err(|e| e.to_string())?;
+        Ok(Some(dest.display().to_string()))
+    }
+
+    pub fn add_page_numbers(&mut self, tab_id: u64, prefix: &str) -> Result<(), String> {
+        let tab = self
+            .tab_by_id_mut(tab_id)
+            .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+        tab.push_undo_snapshot();
+        tab.doc
+            .add_page_numbers(prefix)
+            .map_err(|e| e.to_string())?;
+        tab.modified = true;
+        tab.revision += 1;
+        Ok(())
+    }
+
     pub fn export_page_png(&self, tab_id: u64, page_idx: usize) -> Result<Option<String>, String> {
         let tab = self
             .tab_by_id(tab_id)

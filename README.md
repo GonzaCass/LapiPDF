@@ -20,6 +20,8 @@
 - **Physical virtual ruler**: Inspired by Windows Snipping Tool — drag anywhere, rotate with the mouse wheel, and snap pen or highlighter strokes dead-straight along its edges.
 - **Drawing & annotations**: Freehand vector pen, straight lines, rectangles, multicolor highlighter, and stamps (`APROBADO`, `CONFIDENCIAL`, `BORRADOR`, `REVISADO`).
 - **Lossless Undo & Redo (`Ctrl+Z` / `Ctrl+Y`)**: Multi-step history across text edits, drawings, shapes, signatures, and page changes.
+- **Organize Pages workbench**: Dedicated visual light-table view to drag-and-drop reorder pages, rotate individual pages, duplicate, delete, insert blank pages, merge other PDFs, extract selected pages, and add page numbers.
+- **Automatic updates**: Built-in GitHub Releases updater notifies you of new versions and downloads/launches updates in one click.
 - **Page management**: Insert blank pages, delete pages, and merge other PDF documents.
 - **Rich export options**: Export to **Microsoft Word (`.docx`)**, **Microsoft Excel (`.xlsx`)**, high-DPI **PNG** (current page or all pages), **plain text (`.txt`)**, or a new **PDF** copy.
 - **Built-in native printing (`Ctrl+P`)**: Native print preview and printer dialog directly inside LapiPDF without opening Adobe Reader.
@@ -29,8 +31,8 @@
 
 Get the latest stable build from [GitHub Releases](https://github.com/GonzaCass/LapiPDF/releases/latest):
 
-- **Windows Installer**: `LapiPDF-Setup-0.5.2.exe`
-- **Portable Windows ZIP**: `LapiPDF-0.5.2-Portable.zip`
+- **Windows Installer**: `LapiPDF-Setup-0.6.0.exe`
+- **Portable Windows ZIP**: `LapiPDF-0.6.0-Portable.zip`
 
 ## Architecture
 

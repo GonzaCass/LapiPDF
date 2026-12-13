@@ -1,7 +1,7 @@
 ; Script de instalador de Windows para LapiPDF (Inno Setup 6)
 
 #define MyAppName "LapiPDF"
-#define MyAppVersion "0.5.2"
+#define MyAppVersion "0.6.0"
 #define MyAppPublisher "LapiPDF Open Source"
 #define MyAppURL "https://github.com/GonzaCass/LapiPDF"
 #define MyAppExeName "lapipdf.exe"

@@ -17,6 +17,9 @@
     sigUploadDataUrl: null,
     // Interactive movable & resizable placed signatures (auto-baked on Save/Export/Print or "Fijar")
     placedSigs: [], // { uid, tabId, pageIdx, left, top, width, height, dataUrl }
+    organizeOpen: false,
+    orgSelected: new Set(),
+    updateInfo: null,
     // Microsoft Snipping Tool-style physical virtual ruler
     rulerVisible: false,
     rulerX: 0, // px relative to content-surface
@@ -381,13 +384,16 @@
     updateUndoRedoButtons(tab);
 
     $("toolbar").classList.toggle("hidden", !hasDoc);
-    $("btn-sidebar").classList.toggle("active", state.sidebarOpen && hasDoc);
-    $("sidebar").classList.toggle("hidden", !state.sidebarOpen || !hasDoc);
+    $("btn-sidebar").classList.toggle("active", state.sidebarOpen && hasDoc && !state.organizeOpen);
+    $("sidebar").classList.toggle("hidden", !state.sidebarOpen || !hasDoc || state.organizeOpen);
     $("tabstrip").classList.toggle("hidden", !hasDoc);
     $("welcome").classList.toggle("hidden", hasDoc);
-    $("viewport").classList.toggle("hidden", !hasDoc);
-    $("floating-pill").classList.toggle("hidden", !hasDoc);
+    $("viewport").classList.toggle("hidden", !hasDoc || state.organizeOpen);
+    $("organizer").classList.toggle("hidden", !hasDoc || !state.organizeOpen);
+    $("btn-organize-toggle").classList.toggle("active", state.organizeOpen && hasDoc);
+    $("floating-pill").classList.toggle("hidden", !hasDoc || state.organizeOpen);
     if (!hasDoc) {
+      state.organizeOpen = false;
       state.rulerVisible = false;
       rulerEl.classList.add("hidden");
     }
@@ -399,9 +405,173 @@
     }
 
     renderTabStrip();
-    renderSidebar(tab);
-    renderPages(tab);
-    updatePageControls(tab);
+    if (state.organizeOpen) {
+      renderOrganizer(tab);
+    } else {
+      renderSidebar(tab);
+      renderPages(tab);
+      updatePageControls(tab);
+    }
+  }
+
+  // =========================================================================
+  // Dedicated Organize Pages Light-Table Workbench (Drag & Drop Reorder!)
+  // =========================================================================
+  function toggleOrganize() {
+    if (!activeTab()) return;
+    if (state.activeEditor) state.activeEditor.commit();
+    state.organizeOpen = !state.organizeOpen;
+    state.orgSelected.clear();
+    if (state.organizeOpen) {
+      state.rulerVisible = false;
+      rulerEl.classList.add("hidden");
+      $("btn-ruler-toggle").classList.remove("active");
+    }
+    renderAll();
+  }
+
+  function updateOrgSelectionUi(tab) {
+    const count = state.orgSelected.size;
+    $("org-sel-count").textContent =
+      count > 0
+        ? `${count} página(s) seleccionada(s) — arrastra para reordenar`
+        : `${tab.page_count} página(s) — arrastra cualquier hoja para cambiar el orden`;
+    $("org-extract").disabled = count === 0;
+    $("org-delete-sel").disabled = count === 0 || count >= tab.page_count;
+  }
+
+  function renderOrganizer(tab) {
+    const grid = $("organizer-grid");
+    grid.innerHTML = "";
+    const inv = document.documentElement.getAttribute("data-theme") === "night" ? 1 : 0;
+    let draggedIndex = null;
+
+    for (let i = 0; i < tab.page_count; i++) {
+      const card = document.createElement("div");
+      card.className = "org-card" + (state.orgSelected.has(i) ? " selected" : "");
+      card.draggable = true;
+      card.dataset.page = i;
+
+      card.innerHTML = `
+        <div class="org-card-actions">
+          <button class="org-act org-rot-ccw" title="Rotar 90° izquierda">↺</button>
+          <button class="org-act org-rot-cw" title="Rotar 90° derecha">↻</button>
+          <button class="org-act org-dup" title="Duplicar página">⧉</button>
+          ${tab.page_count > 1 ? `<button class="org-act danger org-del" title="Eliminar página">×</button>` : ""}
+        </div>
+        <div class="org-thumb-box">
+          <img src="/thumb/${tab.id}/${i}?rot=0&inv=${inv}&rev=${tab.revision}" />
+        </div>
+        <div class="org-card-footer">
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" class="org-chk" ${state.orgSelected.has(i) ? "checked" : ""} />
+            <span>Página ${i + 1}</span>
+          </label>
+        </div>`;
+
+      const toggleSel = () => {
+        if (state.orgSelected.has(i)) state.orgSelected.delete(i);
+        else state.orgSelected.add(i);
+        card.classList.toggle("selected", state.orgSelected.has(i));
+        card.querySelector(".org-chk").checked = state.orgSelected.has(i);
+        updateOrgSelectionUi(tab);
+      };
+
+      card.onclick = (e) => {
+        if (e.target.closest(".org-act")) return;
+        if (e.target.classList.contains("org-chk")) {
+          if (e.target.checked) state.orgSelected.add(i);
+          else state.orgSelected.delete(i);
+          card.classList.toggle("selected", state.orgSelected.has(i));
+          updateOrgSelectionUi(tab);
+          return;
+        }
+        toggleSel();
+      };
+
+      card.ondblclick = (e) => {
+        if (e.target.closest(".org-act")) return;
+        state.currentPage = i;
+        state.organizeOpen = false;
+        renderAll();
+        setTimeout(() => scrollToPage(i), 50);
+      };
+
+      // Drag and drop reordering
+      card.addEventListener("dragstart", (e) => {
+        draggedIndex = i;
+        card.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", String(i));
+      });
+      card.addEventListener("dragend", () => {
+        card.classList.remove("dragging");
+        document.querySelectorAll(".org-card.drag-over").forEach((c) => c.classList.remove("drag-over"));
+      });
+      card.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        if (draggedIndex !== null && draggedIndex !== i) {
+          card.classList.add("drag-over");
+        }
+      });
+      card.addEventListener("dragleave", () => card.classList.remove("drag-over"));
+      card.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        card.classList.remove("drag-over");
+        const from = draggedIndex !== null ? draggedIndex : parseInt(e.dataTransfer.getData("text/plain"), 10);
+        if (Number.isNaN(from) || from === i) return;
+        try {
+          const res = await api("POST", "/api/reorder-page", {
+            tab_id: tab.id,
+            from_index: from,
+            to_index: i,
+          });
+          state.app = res.state;
+          state.orgSelected.clear();
+          state.blocksByPage.clear();
+          renderAll();
+          showToast(`Página ${from + 1} movida a posición ${i + 1}`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+
+      // Card quick actions
+      card.querySelector(".org-rot-ccw").onclick = async (e) => {
+        e.stopPropagation();
+        const res = await api("POST", "/api/rotate-page", { tab_id: tab.id, page_index: i, delta_cw_90: -1 });
+        state.app = res.state;
+        renderAll();
+      };
+      card.querySelector(".org-rot-cw").onclick = async (e) => {
+        e.stopPropagation();
+        const res = await api("POST", "/api/rotate-page", { tab_id: tab.id, page_index: i, delta_cw_90: 1 });
+        state.app = res.state;
+        renderAll();
+      };
+      card.querySelector(".org-dup").onclick = async (e) => {
+        e.stopPropagation();
+        const res = await api("POST", "/api/duplicate-page", { tab_id: tab.id, page_index: i });
+        state.app = res.state;
+        renderAll();
+        showToast(`Página ${i + 1} duplicada`);
+      };
+      const delBtn = card.querySelector(".org-del");
+      if (delBtn) {
+        delBtn.onclick = async (e) => {
+          e.stopPropagation();
+          const res = await api("POST", "/api/delete-page", { tab_id: tab.id, page_index: i });
+          state.app = res.state;
+          state.orgSelected.clear();
+          renderAll();
+          showToast(`Página ${i + 1} eliminada (Ctrl+Z deshacer)`);
+        };
+      }
+
+      grid.appendChild(card);
+    }
+
+    updateOrgSelectionUi(tab);
   }
 
   function renderRecents() {
@@ -1632,6 +1802,111 @@
     renderAll();
   };
   $("btn-ruler-toggle").onclick = toggleRuler;
+  $("btn-organize-toggle").onclick = toggleOrganize;
+  $("org-close").onclick = toggleOrganize;
+  $("org-add-blank").onclick = async () => {
+    const tab = activeTab();
+    if (!tab) return;
+    const res = await api("POST", "/api/add-page", { tab_id: tab.id, page_index: tab.page_count });
+    state.app = res.state;
+    renderAll();
+    showToast("Página en blanco añadida al final");
+  };
+  $("org-merge-pdf").onclick = async () => {
+    const tab = activeTab();
+    if (!tab) return;
+    const res = await api("POST", "/api/merge-pdf", { tab_id: tab.id });
+    state.app = res.state;
+    if (res.added_pages) {
+      renderAll();
+      showToast(`Se unieron ${res.added_pages} páginas`);
+    }
+  };
+  $("org-page-numbers").onclick = async () => {
+    const tab = activeTab();
+    if (!tab) return;
+    try {
+      const res = await api("POST", "/api/add-page-numbers", { tab_id: tab.id, prefix: "Página" });
+      state.app = res.state;
+      renderAll();
+      showToast("Numeración añadida a todas las páginas (Ctrl+Z deshacer)");
+    } catch (err) {
+      showToast(err.message);
+    }
+  };
+  $("org-extract").onclick = async () => {
+    const tab = activeTab();
+    if (!tab || state.orgSelected.size === 0) return;
+    const indices = Array.from(state.orgSelected).sort((a, b) => a - b);
+    try {
+      const res = await api("POST", "/api/extract-pages", { tab_id: tab.id, page_indices: indices });
+      if (res.path) showToast(`Páginas extraídas en ${res.path}`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  };
+  $("org-delete-sel").onclick = async () => {
+    const tab = activeTab();
+    if (!tab || state.orgSelected.size === 0) return;
+    const indices = Array.from(state.orgSelected).sort((a, b) => b - a);
+    for (const idx of indices) {
+      const res = await api("POST", "/api/delete-page", { tab_id: tab.id, page_index: idx });
+      state.app = res.state;
+    }
+    state.orgSelected.clear();
+    renderAll();
+    showToast(`Eliminadas ${indices.length} página(s)`);
+  };
+
+  // Auto-Updater UI
+  async function checkUpdates(silent = false) {
+    try {
+      const info = await api("GET", "/api/check-update");
+      state.updateInfo = info;
+      if (info.has_update) {
+        $("update-pill-text").textContent = `↑ Actualizar a ${info.latest_version}`;
+        $("btn-update-available").classList.remove("hidden");
+        if (!silent) openUpdateModal(info);
+      } else if (!silent) {
+        openUpdateModal(info);
+      }
+    } catch (err) {
+      if (!silent) showToast("No se pudo comprobar actualizaciones: " + err.message);
+    }
+  }
+
+  function openUpdateModal(info) {
+    $("update-modal-title").textContent = info.has_update
+      ? `Nueva versión disponible: ${info.latest_version}`
+      : "LapiPDF está actualizado";
+    $("update-version-summary").textContent = info.has_update
+      ? `Versión actual: ${info.current_version} → Nueva versión: ${info.latest_version}`
+      : `Tienes instalada la última versión (${info.current_version}).`;
+    $("update-notes").textContent = info.notes || "Sin notas adicionales.";
+    const installBtn = $("btn-update-install");
+    const dlUrl = info.installer_url || info.portable_url;
+    installBtn.classList.toggle("hidden", !info.has_update || !dlUrl);
+    installBtn.onclick = async () => {
+      installBtn.disabled = true;
+      installBtn.textContent = "Descargando...";
+      try {
+        const res = await api("POST", "/api/install-update", { download_url: dlUrl });
+        showToast(`Actualización descargada: ${res.path}`);
+        $("modal-update").classList.add("hidden");
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        installBtn.disabled = false;
+        installBtn.textContent = "Descargar e instalar";
+      }
+    };
+    $("modal-update").classList.remove("hidden");
+  }
+
+  $("btn-check-update").onclick = () => checkUpdates(false);
+  $("btn-update-available").onclick = () => state.updateInfo && openUpdateModal(state.updateInfo);
+  $("btn-close-update").onclick = () => $("modal-update").classList.add("hidden");
+  $("btn-update-later").onclick = () => $("modal-update").classList.add("hidden");
   $("btn-edit-pdf").onclick = () => setTool(state.tool === "edit" ? "select" : "edit");
 
   document.querySelectorAll("#tool-segmented .seg-btn").forEach((btn) => {
@@ -1944,6 +2219,8 @@
       state.app = await api("GET", "/api/state");
       applyTheme(state.app.theme || "system");
       renderAll();
+      // Silent background update check 3s after launch
+      setTimeout(() => checkUpdates(true), 3000);
     } catch (err) {
       applyTheme("system");
       showToast("Error iniciando motor PDF: " + (err?.message || err));

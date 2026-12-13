@@ -2,6 +2,7 @@
 
 mod backend;
 mod export_office;
+mod updater;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -252,6 +253,37 @@ struct PlaceSignatureReq {
     page_index: usize,
     rect: NormalizedRect,
     data_url: String,
+}
+
+#[derive(Deserialize)]
+struct ReorderPageReq {
+    tab_id: u64,
+    from_index: usize,
+    to_index: usize,
+}
+
+#[derive(Deserialize)]
+struct RotatePageReq {
+    tab_id: u64,
+    page_index: usize,
+    delta_cw_90: i32,
+}
+
+#[derive(Deserialize)]
+struct ExtractPagesReq {
+    tab_id: u64,
+    page_indices: Vec<usize>,
+}
+
+#[derive(Deserialize)]
+struct PageNumbersReq {
+    tab_id: u64,
+    prefix: String,
+}
+
+#[derive(Deserialize)]
+struct InstallUpdateReq {
+    download_url: String,
 }
 
 fn handle_worker_req(
@@ -639,6 +671,86 @@ fn handle_worker_req(
                         "state": state.snapshot()
                     }))
                 }
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("POST", ["api", "reorder-page"]) => {
+            let Ok(p) = serde_json::from_slice::<ReorderPageReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match state.reorder_page(p.tab_id, p.from_index, p.to_index) {
+                Ok(()) => {
+                    update_window_title(state, proxy);
+                    WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
+                }
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("POST", ["api", "rotate-page"]) => {
+            let Ok(p) = serde_json::from_slice::<RotatePageReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match state.rotate_single_page(p.tab_id, p.page_index, p.delta_cw_90) {
+                Ok(()) => {
+                    update_window_title(state, proxy);
+                    WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
+                }
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("POST", ["api", "duplicate-page"]) => {
+            let Ok(p) = serde_json::from_slice::<PageIndexReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match state.duplicate_page(p.tab_id, p.page_index) {
+                Ok(count) => {
+                    update_window_title(state, proxy);
+                    WorkerResp::ok_json(serde_json::json!({
+                        "page_count": count,
+                        "state": state.snapshot()
+                    }))
+                }
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("POST", ["api", "extract-pages"]) => {
+            let Ok(p) = serde_json::from_slice::<ExtractPagesReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match state.extract_pages_dialog(p.tab_id, &p.page_indices) {
+                Ok(path) => WorkerResp::ok_json(serde_json::json!({ "path": path })),
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("POST", ["api", "add-page-numbers"]) => {
+            let Ok(p) = serde_json::from_slice::<PageNumbersReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match state.add_page_numbers(p.tab_id, &p.prefix) {
+                Ok(()) => {
+                    update_window_title(state, proxy);
+                    WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
+                }
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("GET", ["api", "check-update"]) => match updater::check_for_updates() {
+            Ok(info) => WorkerResp::json(&info),
+            Err(e) => WorkerResp::err(500, e),
+        },
+
+        ("POST", ["api", "install-update"]) => {
+            let Ok(p) = serde_json::from_slice::<InstallUpdateReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match updater::download_and_launch_update(&p.download_url) {
+                Ok(path) => WorkerResp::ok_json(serde_json::json!({ "path": path })),
                 Err(e) => WorkerResp::err(500, e),
             }
         }
