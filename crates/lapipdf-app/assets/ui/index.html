@@ -127,7 +127,7 @@
 
     <!-- Main 3-Pane Workspace (Left Tool Catalog | Center Document | Right Document Inspector) -->
     <div class="workspace">
-      <aside class="tools-panel hidden" id="tools-panel">
+      <aside class="tools-panel" id="tools-panel">
         <div class="tools-search-wrap">
           <input type="text" id="tools-search" class="tools-search" placeholder="Buscar herramientas (ej. unir, censurar, medir...)" />
         </div>
@@ -242,6 +242,14 @@
           <button class="pill-icon" id="btn-search-close" title="Cerrar (Esc)">
             <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
+        </div>
+
+        <!-- Loading Screen Overlay -->
+        <div class="loading-overlay hidden" id="loading-overlay">
+          <div class="loading-card">
+            <div class="loading-spinner"></div>
+            <div class="loading-text" id="loading-text">Abriendo PDF...</div>
+          </div>
         </div>
 
         <div class="toast hidden" id="toast"></div>

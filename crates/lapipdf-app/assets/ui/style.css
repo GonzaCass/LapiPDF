@@ -1341,6 +1341,85 @@ html[data-theme="night"] .virtual-ruler {
   color: var(--text-2);
 }
 
+/* Loading Screen Overlay & Tool Icons */
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(16, 18, 22, 0.56);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+}
+[data-theme="light"] .loading-overlay,
+[data-theme="sepia"] .loading-overlay {
+  background: rgba(244, 245, 248, 0.72);
+}
+.loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 22px 30px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+}
+.loading-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid var(--border-strong);
+  border-top-color: var(--accent);
+  animation: lapi-spin 0.72s linear infinite;
+}
+.loading-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+@keyframes lapi-spin {
+  to { transform: rotate(360deg); }
+}
+
+.tool-cat-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.tool-cat-left span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-cat-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--icon-bg, rgba(128, 128, 140, 0.14));
+  color: var(--icon-fg, var(--text-2));
+}
+.tool-cat-icon svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.page-wrapper.loading-page {
+  background: linear-gradient(110deg, #f3f4f6 30%, #ffffff 50%, #f3f4f6 70%);
+  background-size: 200% 100%;
+}
+
 /* Built-in Native Print Pipeline (never opens Adobe Reader!) */
 .print-root {
   display: none;

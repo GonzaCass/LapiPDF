@@ -185,6 +185,9 @@ impl OpenTab {
     }
 }
 
+type RenderCacheKey = (u64, u64, usize, u32, u16, bool);
+const MAX_RENDER_CACHE: usize = 64;
+
 pub struct BackendState {
     pub engine: Option<Box<dyn PdfEngine>>,
     pub engine_error: Option<String>,
@@ -192,6 +195,7 @@ pub struct BackendState {
     pub active_tab_id: Option<u64>,
     pub next_id: u64,
     pub config: PersistedConfig,
+    render_cache: std::cell::RefCell<Vec<(RenderCacheKey, Vec<u8>)>>,
 }
 
 impl BackendState {
@@ -210,6 +214,7 @@ impl BackendState {
             active_tab_id: None,
             next_id: 1,
             config,
+            render_cache: std::cell::RefCell::new(Vec::new()),
         };
 
         for path in initial_files {
@@ -299,6 +304,9 @@ impl BackendState {
     }
 
     pub fn close_tab(&mut self, id: u64) {
+        self.render_cache
+            .borrow_mut()
+            .retain(|(k, _)| k.0 != id);
         if let Some(pos) = self.tabs.iter().position(|t| t.id == id) {
             self.tabs.remove(pos);
             if self.active_tab_id == Some(id) {
@@ -376,7 +384,18 @@ impl BackendState {
         let tab = self
             .tab_by_id(tab_id)
             .ok_or_else(|| "Pestaña no encontrada".to_string())?;
-        let rotation = match rotation_deg % 360 {
+        let w = width_px.clamp(80, 3200);
+        let rot_norm = rotation_deg % 360;
+        let cache_key: RenderCacheKey = (tab_id, tab.revision, page_idx, w, rot_norm, invert);
+        if let Some((_, cached)) = self
+            .render_cache
+            .borrow()
+            .iter()
+            .find(|(k, _)| *k == cache_key)
+        {
+            return Ok(cached.clone());
+        }
+        let rotation = match rot_norm {
             90 => PageRotation::Deg90,
             180 => PageRotation::Deg180,
             270 => PageRotation::Deg270,
@@ -388,7 +407,6 @@ impl BackendState {
             .copied()
             .ok_or_else(|| "Página inválida".to_string())?
             .rotated(rotation);
-        let w = width_px.clamp(80, 3200);
         let h = ((w as f32 / sz.aspect_ratio()).round() as u32).clamp(80, 4400);
         let mut opts = RenderOptions::for_size(w, h, rotation);
         opts.invert_colors = invert;
@@ -397,7 +415,13 @@ impl BackendState {
             .doc
             .render_page(page_idx, opts)
             .map_err(|e| e.to_string())?;
-        encode_rgba_to_png(rendered.width, rendered.height, &rendered.rgba)
+        let png = encode_rgba_to_png(rendered.width, rendered.height, &rendered.rgba)?;
+        let mut cache = self.render_cache.borrow_mut();
+        if cache.len() >= MAX_RENDER_CACHE {
+            cache.remove(0);
+        }
+        cache.push((cache_key, png.clone()));
+        Ok(png)
     }
 
     pub fn get_editable_blocks(
@@ -1182,6 +1206,7 @@ fn encode_rgba_to_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, S
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_compression(png::Compression::Fast);
+        encoder.set_filter(png::FilterType::NoFilter);
         let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
         writer.write_image_data(rgba).map_err(|e| e.to_string())?;
     }

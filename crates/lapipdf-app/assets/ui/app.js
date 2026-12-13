@@ -5,7 +5,7 @@
     app: null,
     themePref: "system",
     tool: "select", // select | hand | draw | line | rect | highlight | stamp | sign | edit | comment | redact | measure
-    toolsCatalogOpen: false,
+    toolsCatalogOpen: true,
     toolsQuery: "",
     measureUnit: "mm",
     commentsFilter: "",
@@ -64,6 +64,18 @@
     el.classList.remove("hidden");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
+  }
+
+  function showLoading(msg = "Abriendo documento...") {
+    const el = $("loading-overlay");
+    if (!el) return;
+    $("loading-text").textContent = msg;
+    el.classList.remove("hidden");
+  }
+
+  function hideLoading() {
+    const el = $("loading-overlay");
+    if (el) el.classList.add("hidden");
   }
 
   function activeTab() {
@@ -724,11 +736,47 @@
     const matches = (t) =>
       !q || t.label.toLowerCase().includes(q) || t.keywords.toLowerCase().includes(q) || t.group.toLowerCase().includes(q);
 
-    const makeItem = (tool) => {
+  const TOOL_ICONS = {
+    "create-blank": { fg: "#ef4444", bg: "rgba(239,68,68,0.14)", svg: `<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>` },
+    "images-to-pdf": { fg: "#f97316", bg: "rgba(249,115,22,0.14)", svg: `<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>` },
+    "export-pdf": { fg: "#ec4899", bg: "rgba(236,72,153,0.14)", svg: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>` },
+    "merge-files": { fg: "#8b5cf6", bg: "rgba(139,92,246,0.14)", svg: `<rect x="8" y="2" width="12" height="14" rx="2"/><path d="M4 8v10a2 2 0 0 0 2 2h10"/>` },
+    "edit-pdf": { fg: "#3b82f6", bg: "rgba(59,130,246,0.16)", svg: `<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>` },
+    "organize-pages": { fg: "#10b981", bg: "rgba(16,185,129,0.14)", svg: `<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>` },
+    "insert-image": { fg: "#06b6d4", bg: "rgba(6,182,212,0.14)", svg: `<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-6 6"/>` },
+    "watermark": { fg: "#6366f1", bg: "rgba(99,102,241,0.14)", svg: `<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>` },
+    "page-numbers": { fg: "#14b8a6", bg: "rgba(20,184,166,0.14)", svg: `<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>` },
+    "comment-note": { fg: "#eab308", bg: "rgba(234,179,8,0.16)", svg: `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>` },
+    "draw-pen": { fg: "#3b82f6", bg: "rgba(59,130,246,0.14)", svg: `<path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>` },
+    "highlight": { fg: "#facc15", bg: "rgba(250,204,21,0.18)", svg: `<path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>` },
+    "draw-line": { fg: "#60a5fa", bg: "rgba(96,165,250,0.14)", svg: `<line x1="5" y1="19" x2="19" y2="5"/><circle cx="5" cy="19" r="1.5"/><circle cx="19" cy="5" r="1.5"/>` },
+    "draw-rect": { fg: "#38bdf8", bg: "rgba(56,189,248,0.14)", svg: `<rect x="4" y="5" width="16" height="14" rx="2"/>` },
+    "stamp": { fg: "#22c55e", bg: "rgba(34,197,94,0.14)", svg: `<path d="M5 20h14"/><path d="M7 16h10l-1-4H8l-1 4z"/><path d="M10 12V7a2 2 0 1 1 4 0v5"/>` },
+    "physical-ruler": { fg: "#f59e0b", bg: "rgba(245,158,11,0.14)", svg: `<path d="M3 8h18v8H3z"/><line x1="7" y1="8" x2="7" y2="12"/><line x1="11" y1="8" x2="11" y2="11"/><line x1="15" y1="8" x2="15" y2="12"/>` },
+    "measure": { fg: "#0ea5e9", bg: "rgba(14,165,233,0.14)", svg: `<path d="M21.3 8.7l-6-6a1 1 0 0 0-1.4 0l-11.2 11.2a1 1 0 0 0 0 1.4l6 6a1 1 0 0 0 1.4 0l11.2-11.2a1 1 0 0 0 0-1.4z"/><line x1="7.5" y1="10.5" x2="9.5" y2="12.5"/><line x1="11" y1="7" x2="13" y2="9"/>` },
+    "fill-sign": { fg: "#a855f7", bg: "rgba(168,85,247,0.14)", svg: `<path d="M3 17c2-2 4-7 6-7s1 5 3 5 3-4 5-4 2 3 4 3"/><line x1="3" y1="21" x2="21" y2="21"/>` },
+    "new-signature": { fg: "#c084fc", bg: "rgba(192,132,252,0.14)", svg: `<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>` },
+    "redact": { fg: "#e5484d", bg: "rgba(229,72,77,0.16)", svg: `<rect x="3" y="6" width="18" height="12" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="9" y1="6" x2="9" y2="18"/>` },
+    "doc-props": { fg: "#94a3b8", bg: "rgba(148,163,184,0.14)", svg: `<circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>` },
+    "print-doc": { fg: "#64748b", bg: "rgba(100,116,139,0.14)", svg: `<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>` },
+    "search-doc": { fg: "#38bdf8", bg: "rgba(56,189,248,0.14)", svg: `<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>` },
+    "check-updates": { fg: "#22c55e", bg: "rgba(34,197,94,0.14)", svg: `<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>` },
+  };
+
+  const makeItem = (tool) => {
       const row = document.createElement("div");
       row.className = "tool-cat-item" + (tool.requiresDoc && !hasDoc ? " disabled" : "");
+      const left = document.createElement("div");
+      left.className = "tool-cat-left";
+      const ic = TOOL_ICONS[tool.id] || { fg: "var(--text-2)", bg: "rgba(128,128,140,0.12)", svg: `<circle cx="12" cy="12" r="5"/>` };
+      const iconBox = document.createElement("span");
+      iconBox.className = "tool-cat-icon";
+      iconBox.style.setProperty("--icon-fg", ic.fg);
+      iconBox.style.setProperty("--icon-bg", ic.bg);
+      iconBox.innerHTML = `<svg viewBox="0 0 24 24">${ic.svg}</svg>`;
       const label = document.createElement("span");
       label.textContent = tool.label;
+      left.append(iconBox, label);
       const star = document.createElement("button");
       star.className = "tool-fav-btn" + (favSet.has(tool.id) ? " active" : "");
       star.title = favSet.has(tool.id) ? "Quitar de favoritos" : "Fijar en favoritos";
@@ -751,7 +799,7 @@
         }
         tool.action();
       };
-      row.append(label, star);
+      row.append(left, star);
       return row;
     };
 
@@ -1052,6 +1100,9 @@
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
+  let thumbObserver = null;
+  let pageObserver = null;
+
   function renderSidebar(tab) {
     const thumbsEl = $("sidebar-thumbs");
     const bmEl = $("sidebar-bookmarks");
@@ -1064,14 +1115,17 @@
     attEl.classList.toggle("hidden", state.sidebarTab !== "attachments");
 
     const inv = document.documentElement.getAttribute("data-theme") === "night" ? 1 : 0;
+    if (thumbObserver) thumbObserver.disconnect();
     thumbsEl.innerHTML = "";
+    const thumbImgs = [];
     for (let i = 0; i < tab.page_count; i++) {
       const item = document.createElement("div");
       item.className = "thumb-item" + (i === state.currentPage ? " active" : "");
       item.dataset.page = i;
+      const thumbUrl = `/thumb/${tab.id}/${i}?rot=${state.rotation}&inv=${inv}&rev=${tab.revision}`;
       item.innerHTML = `
         <div class="thumb-frame">
-          <img loading="lazy" src="/thumb/${tab.id}/${i}?rot=${state.rotation}&inv=${inv}&rev=${tab.revision}" />
+          <img data-src="${thumbUrl}" alt="Página ${i + 1}" />
           ${tab.page_count > 1 ? `<button class="thumb-del" title="Eliminar página">×</button>` : ""}
         </div>
         <span class="thumb-label">${i + 1}</span>`;
@@ -1092,7 +1146,27 @@
         };
       }
       thumbsEl.appendChild(item);
+      thumbImgs.push(item.querySelector("img"));
     }
+
+    // Lazy-load thumbnails only when visible in sidebar, delayed slightly so page 1 renders first!
+    setTimeout(() => {
+      if (state.sidebarTab !== "thumbs") return;
+      thumbObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return;
+            const im = entry.target;
+            if (im.dataset.src && !im.src) {
+              im.src = im.dataset.src;
+              thumbObserver.unobserve(im);
+            }
+          });
+        },
+        { root: thumbsEl, rootMargin: "220px 0px" }
+      );
+      thumbImgs.forEach((im) => thumbObserver.observe(im));
+    }, 140);
 
     bmEl.innerHTML = "";
     if (!tab.outline || tab.outline.length === 0) {
@@ -1205,11 +1279,13 @@
 
   function renderPages(tab) {
     const container = $("pages-container");
+    if (pageObserver) pageObserver.disconnect();
     container.innerHTML = "";
     const scale = computeScale(tab);
     state.zoom = scale;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(1.75, window.devicePixelRatio || 1);
     const inv = document.documentElement.getAttribute("data-theme") === "night" ? 1 : 0;
+    const lazyImgs = [];
 
     for (let i = 0; i < tab.page_count; i++) {
       const sz = tab.page_sizes[i] || { width_pt: 595, height_pt: 842 };
@@ -1218,18 +1294,33 @@
       const hPt = isSideways ? sz.width_pt : sz.height_pt;
       const dispW = Math.round(wPt * (96 / 72) * scale);
       const dispH = Math.round(hPt * (96 / 72) * scale);
-      const renderW = Math.min(2400, Math.round(dispW * dpr));
+      const renderW = Math.min(1800, Math.round(dispW * dpr));
 
       const wrap = document.createElement("div");
-      wrap.className = "page-wrapper";
+      wrap.className = "page-wrapper loading-page";
       wrap.dataset.page = i;
       wrap.style.width = `${dispW}px`;
       wrap.style.height = `${dispH}px`;
 
       const img = document.createElement("img");
       img.className = "page-img";
-      img.loading = i < 3 ? "eager" : "lazy";
-      img.src = `/render/${tab.id}/${i}?w=${renderW}&rot=${state.rotation}&inv=${inv}&rev=${tab.revision}`;
+      const pageUrl = `/render/${tab.id}/${i}?w=${renderW}&rot=${state.rotation}&inv=${inv}&rev=${tab.revision}`;
+      img.onload = () => {
+        wrap.classList.remove("loading-page");
+        if (i === state.currentPage || i === 0) hideLoading();
+      };
+      img.onerror = () => {
+        wrap.classList.remove("loading-page");
+        if (i === state.currentPage || i === 0) hideLoading();
+      };
+
+      // Priority-load the current page immediately; lazy-load all others via IntersectionObserver
+      if (i === state.currentPage) {
+        img.src = pageUrl;
+      } else {
+        img.dataset.src = pageUrl;
+        lazyImgs.push(img);
+      }
 
       const overlay = document.createElement("div");
       overlay.className = "page-overlay";
@@ -1241,6 +1332,23 @@
       container.appendChild(wrap);
       renderPlacedSignaturesOnPage(overlay, tab, i, dispW, dispH);
       renderCommentsOnPage(overlay, tab, i);
+    }
+
+    if (lazyImgs.length > 0) {
+      pageObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return;
+            const im = entry.target;
+            if (im.dataset.src && !im.src) {
+              im.src = im.dataset.src;
+              pageObserver.unobserve(im);
+            }
+          });
+        },
+        { root: $("viewport"), rootMargin: "700px 0px" }
+      );
+      lazyImgs.forEach((im) => pageObserver.observe(im));
     }
 
     paintSearchHighlights();
@@ -2206,23 +2314,47 @@
   }
 
   async function openDialog() {
-    const res = await api("POST", "/api/open-dialog");
-    state.app = res.state;
-    state.currentPage = 0;
-    if (res.password_required) promptPassword(res.password_required);
-    renderAll();
+    showLoading("Abriendo documento PDF...");
+    try {
+      const prevTabId = state.app?.active_tab_id;
+      const res = await api("POST", "/api/open-dialog");
+      state.app = res.state;
+      if (res.password_required) {
+        hideLoading();
+        promptPassword(res.password_required);
+        return;
+      }
+      if (state.app.active_tab_id === prevTabId || !state.app.active_tab_id) {
+        hideLoading();
+      } else {
+        state.currentPage = 0;
+        showLoading("Renderizando página 1...");
+      }
+      renderAll();
+    } catch (err) {
+      hideLoading();
+      showToast(err.message);
+    }
   }
 
   async function openPath(path, password) {
-    const res = await api("POST", "/api/open-path", { path, password });
-    state.app = res.state;
-    if (res.password_required) {
-      promptPassword(res.password_required, res.password_error);
-      return;
+    showLoading(`Abriendo ${path.split(/[\\/]/).pop() || "PDF"}...`);
+    try {
+      const res = await api("POST", "/api/open-path", { path, password });
+      state.app = res.state;
+      if (res.password_required) {
+        hideLoading();
+        promptPassword(res.password_required, res.password_error);
+        return;
+      }
+      $("modal-password").classList.add("hidden");
+      state.currentPage = 0;
+      showLoading("Renderizando página 1...");
+      renderAll();
+    } catch (err) {
+      hideLoading();
+      showToast(err.message);
     }
-    $("modal-password").classList.add("hidden");
-    state.currentPage = 0;
-    renderAll();
   }
 
   function promptPassword(path, err) {
