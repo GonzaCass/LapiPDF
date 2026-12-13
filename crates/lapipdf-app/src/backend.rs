@@ -747,25 +747,61 @@ impl BackendState {
         Ok(tab.page_sizes.len())
     }
 
-    pub fn merge_pdf_dialog(&mut self, tab_id: u64) -> Result<Option<usize>, String> {
-        let Some(other_path) = rfd::FileDialog::new()
+    pub fn merge_pdf_dialog(&mut self, tab_id: Option<u64>) -> Result<Option<usize>, String> {
+        let Some(paths) = rfd::FileDialog::new()
+            .set_title("Seleccionar uno o más archivos PDF para unir")
             .add_filter("Documentos PDF", &["pdf"])
-            .pick_file()
+            .pick_files()
         else {
             return Ok(None);
         };
+        if paths.is_empty() {
+            return Ok(None);
+        }
+
+        // If no document is open yet, open the first selected PDF and append the rest!
+        let target_id = if let Some(id) = tab_id {
+            id
+        } else {
+            let first = &paths[0];
+            let id = self.open_path(first, None).map_err(|e| e.to_string())?;
+            if paths.len() == 1 {
+                let count = self.tab_by_id(id).map(|t| t.page_sizes.len()).unwrap_or(0);
+                return Ok(Some(count));
+            }
+            let tab = self
+                .tab_by_id_mut(id)
+                .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+            let mut total_added = tab.page_sizes.len();
+            for p in &paths[1..] {
+                let added = tab
+                    .doc
+                    .append_pdf_from_file(p)
+                    .map_err(|e| e.to_string())?;
+                total_added += added;
+            }
+            tab.refresh_structure();
+            tab.modified = true;
+            tab.revision += 1;
+            return Ok(Some(total_added));
+        };
+
         let tab = self
-            .tab_by_id_mut(tab_id)
+            .tab_by_id_mut(target_id)
             .ok_or_else(|| "Pestaña no encontrada".to_string())?;
         tab.push_undo_snapshot();
-        let added = tab
-            .doc
-            .append_pdf_from_file(&other_path)
-            .map_err(|e| e.to_string())?;
+        let mut total_added = 0usize;
+        for p in &paths {
+            let added = tab
+                .doc
+                .append_pdf_from_file(p)
+                .map_err(|e| e.to_string())?;
+            total_added += added;
+        }
         tab.refresh_structure();
         tab.modified = true;
         tab.revision += 1;
-        Ok(Some(added))
+        Ok(Some(total_added))
     }
 
     pub fn reorder_page(

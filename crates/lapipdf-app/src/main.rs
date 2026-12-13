@@ -133,6 +133,11 @@ struct OpenPathReq {
 }
 
 #[derive(Deserialize)]
+struct OptionalTabIdReq {
+    tab_id: Option<u64>,
+}
+
+#[derive(Deserialize)]
 struct TabIdReq {
     tab_id: u64,
 }
@@ -706,9 +711,8 @@ fn handle_worker_req(
         }
 
         ("POST", ["api", "merge-pdf"]) => {
-            let Ok(p) = serde_json::from_slice::<TabIdReq>(&req.body) else {
-                return WorkerResp::err(400, "JSON inválido");
-            };
+            let p = serde_json::from_slice::<OptionalTabIdReq>(&req.body)
+                .unwrap_or(OptionalTabIdReq { tab_id: None });
             match state.merge_pdf_dialog(p.tab_id) {
                 Ok(added) => {
                     update_window_title(state, proxy);

@@ -8,34 +8,40 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Row 1: Clean Title / Tabs / File Actions Strip -->
+    <!-- Row 1: Brand + Colorful Top-Left File Menu + PDF Tabs + Utilities -->
     <header class="titlebar">
       <div class="titlebar-left">
         <div class="brand">
           <img src="/icon.png" alt="LapiPDF" class="brand-icon" />
           <span class="brand-name">LapiPDF</span>
         </div>
+
+        <div class="file-menu-bar">
+          <button class="file-btn file-btn-open" id="btn-open" title="Abrir PDF (Ctrl+O)">
+            <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span>Abrir</span>
+          </button>
+          <button class="file-btn file-btn-save" id="btn-save" title="Guardar (Ctrl+S o Ctrl+G)" disabled>
+            <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            <span>Guardar</span>
+          </button>
+          <button class="file-btn file-btn-export" id="btn-export" title="Exportar (Word, Excel, PNG, TXT, PDF)" disabled>
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Exportar</span>
+          </button>
+          <button class="file-btn file-btn-print" id="btn-print" title="Imprimir (Ctrl+P)" disabled>
+            <svg viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span>Imprimir</span>
+          </button>
+        </div>
+
+        <div class="divider-v"></div>
         <div class="tabstrip hidden" id="tabstrip"></div>
       </div>
 
       <div class="titlebar-right">
         <button class="update-pill hidden" id="btn-update-available" title="Hay una nueva versión disponible">
           <span id="update-pill-text">↑ Actualizar</span>
-        </button>
-        <button class="ghost-btn" id="btn-open" title="Abrir PDF (Ctrl+O)">
-          <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-          <span>Abrir</span>
-        </button>
-        <button class="ghost-btn" id="btn-save" title="Guardar (Ctrl+S o Ctrl+G)" disabled>
-          <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-          <span>Guardar</span>
-        </button>
-        <button class="ghost-btn" id="btn-export" title="Exportar (PNG, TXT, PDF)" disabled>
-          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Exportar</span>
-        </button>
-        <button class="icon-btn" id="btn-print" title="Imprimir (Ctrl+P)" disabled>
-          <svg viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
         </button>
         <button class="icon-btn" id="btn-check-update" title="Buscar actualizaciones">
           <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>

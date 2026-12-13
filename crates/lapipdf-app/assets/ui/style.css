@@ -1420,6 +1420,96 @@ html[data-theme="night"] .virtual-ruler {
   background-size: 200% 100%;
 }
 
+/* Colorful Top-Left File Menu Buttons */
+.file-menu-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.file-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 90ms var(--ease), filter 120ms var(--ease), opacity 120ms var(--ease);
+}
+.file-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.file-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.file-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.file-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+  filter: grayscale(0.45);
+}
+.file-btn-open {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  box-shadow: 0 1px 6px rgba(37, 99, 235, 0.32);
+}
+.file-btn-save {
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  box-shadow: 0 1px 6px rgba(22, 163, 74, 0.28);
+}
+.file-btn-export {
+  background: linear-gradient(135deg, #7c3aed, #6d28d9);
+  box-shadow: 0 1px 6px rgba(124, 58, 237, 0.28);
+}
+.file-btn-print {
+  background: linear-gradient(135deg, #d97706, #b45309);
+  box-shadow: 0 1px 6px rgba(217, 119, 6, 0.28);
+}
+
+/* Pointer Drag-and-Drop Ghost for Organize Pages (WebView2-safe) */
+.org-drag-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  width: 150px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 2px solid var(--accent);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.42);
+  opacity: 0.92;
+  transform: translate(-50%, -50%) rotate(-2deg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.org-drag-ghost img {
+  width: 110px;
+  height: 140px;
+  object-fit: contain;
+  background: #ffffff;
+  border-radius: 4px;
+}
+.org-drag-ghost span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+
 /* Built-in Native Print Pipeline (never opens Adobe Reader!) */
 .print-root {
   display: none;

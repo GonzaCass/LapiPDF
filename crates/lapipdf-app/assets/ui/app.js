@@ -501,8 +501,8 @@
       group: "Crear y convertir",
       label: "Combinar / unir archivos PDF",
       keywords: "combinar unir juntar anexar merge pdf",
-      requiresDoc: true,
-      action: () => $("btn-merge-pdf").click(),
+      requiresDoc: false,
+      action: mergePdfAction,
     },
     // 2. Editar y organizar
     {
@@ -908,23 +908,45 @@
     const grid = $("organizer-grid");
     grid.innerHTML = "";
     const inv = document.documentElement.getAttribute("data-theme") === "night" ? 1 : 0;
-    let draggedIndex = null;
+
+    const doReorder = async (from, to) => {
+      if (from === to || from < 0 || to < 0 || to >= tab.page_count) return;
+      showLoading(`Moviendo página ${from + 1} a posición ${to + 1}...`);
+      try {
+        const res = await api("POST", "/api/reorder-page", {
+          tab_id: tab.id,
+          from_index: from,
+          to_index: to,
+        });
+        state.app = res.state;
+        state.orgSelected.clear();
+        state.blocksByPage.clear();
+        renderAll();
+        showToast(`Página ${from + 1} movida a posición ${to + 1}`);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        hideLoading();
+      }
+    };
 
     for (let i = 0; i < tab.page_count; i++) {
       const card = document.createElement("div");
       card.className = "org-card" + (state.orgSelected.has(i) ? " selected" : "");
-      card.draggable = true;
       card.dataset.page = i;
+      const thumbSrc = `/thumb/${tab.id}/${i}?rot=0&inv=${inv}&rev=${tab.revision}`;
 
       card.innerHTML = `
         <div class="org-card-actions">
+          ${i > 0 ? `<button class="org-act org-move-left" title="Mover a la izquierda">◀</button>` : ""}
+          ${i < tab.page_count - 1 ? `<button class="org-act org-move-right" title="Mover a la derecha">▶</button>` : ""}
           <button class="org-act org-rot-ccw" title="Rotar 90° izquierda">↺</button>
           <button class="org-act org-rot-cw" title="Rotar 90° derecha">↻</button>
           <button class="org-act org-dup" title="Duplicar página">⧉</button>
           ${tab.page_count > 1 ? `<button class="org-act danger org-del" title="Eliminar página">×</button>` : ""}
         </div>
         <div class="org-thumb-box">
-          <img src="/thumb/${tab.id}/${i}?rot=0&inv=${inv}&rev=${tab.revision}" />
+          <img src="${thumbSrc}" draggable="false" />
         </div>
         <div class="org-card-footer">
           <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
@@ -941,7 +963,67 @@
         updateOrgSelectionUi(tab);
       };
 
+      // Pure pointer/mouse drag-and-drop (100% reliable in Windows WebView2!)
+      let didDrag = false;
+      card.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest(".org-act") || e.target.classList.contains("org-chk") || e.target.tagName === "LABEL") return;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        didDrag = false;
+        let ghost = null;
+        let dropTargetIdx = null;
+
+        const clearHighlights = () => {
+          document.querySelectorAll(".org-card.drag-over").forEach((c) => c.classList.remove("drag-over"));
+        };
+
+        const onMove = (ev) => {
+          if (!didDrag && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 7) return;
+          if (!didDrag) {
+            didDrag = true;
+            card.classList.add("dragging");
+            ghost = document.createElement("div");
+            ghost.className = "org-drag-ghost";
+            ghost.innerHTML = `<img src="${thumbSrc}" /><span>Página ${i + 1}</span>`;
+            document.body.appendChild(ghost);
+          }
+          ghost.style.left = `${ev.clientX}px`;
+          ghost.style.top = `${ev.clientY}px`;
+
+          clearHighlights();
+          dropTargetIdx = null;
+          const under = document.elementsFromPoint(ev.clientX, ev.clientY);
+          const targetCard = under.find((el) => el.classList && el.classList.contains("org-card"));
+          if (targetCard) {
+            const idx = Number(targetCard.dataset.page);
+            if (!Number.isNaN(idx) && idx !== i) {
+              targetCard.classList.add("drag-over");
+              dropTargetIdx = idx;
+            }
+          }
+        };
+
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          card.classList.remove("dragging");
+          clearHighlights();
+          if (ghost) ghost.remove();
+          if (didDrag && dropTargetIdx !== null && dropTargetIdx !== i) {
+            doReorder(i, dropTargetIdx);
+          }
+        };
+
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      });
+
       card.onclick = (e) => {
+        if (didDrag) {
+          didDrag = false;
+          return;
+        }
         if (e.target.closest(".org-act")) return;
         if (e.target.classList.contains("org-chk")) {
           if (e.target.checked) state.orgSelected.add(i);
@@ -961,46 +1043,11 @@
         setTimeout(() => scrollToPage(i), 50);
       };
 
-      // Drag and drop reordering
-      card.addEventListener("dragstart", (e) => {
-        draggedIndex = i;
-        card.classList.add("dragging");
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", String(i));
-      });
-      card.addEventListener("dragend", () => {
-        card.classList.remove("dragging");
-        document.querySelectorAll(".org-card.drag-over").forEach((c) => c.classList.remove("drag-over"));
-      });
-      card.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        if (draggedIndex !== null && draggedIndex !== i) {
-          card.classList.add("drag-over");
-        }
-      });
-      card.addEventListener("dragleave", () => card.classList.remove("drag-over"));
-      card.addEventListener("drop", async (e) => {
-        e.preventDefault();
-        card.classList.remove("drag-over");
-        const from = draggedIndex !== null ? draggedIndex : parseInt(e.dataTransfer.getData("text/plain"), 10);
-        if (Number.isNaN(from) || from === i) return;
-        try {
-          const res = await api("POST", "/api/reorder-page", {
-            tab_id: tab.id,
-            from_index: from,
-            to_index: i,
-          });
-          state.app = res.state;
-          state.orgSelected.clear();
-          state.blocksByPage.clear();
-          renderAll();
-          showToast(`Página ${from + 1} movida a posición ${i + 1}`);
-        } catch (err) {
-          showToast(err.message);
-        }
-      });
-
       // Card quick actions
+      const mvLeft = card.querySelector(".org-move-left");
+      if (mvLeft) mvLeft.onclick = (e) => { e.stopPropagation(); doReorder(i, i - 1); };
+      const mvRight = card.querySelector(".org-move-right");
+      if (mvRight) mvRight.onclick = (e) => { e.stopPropagation(); doReorder(i, i + 1); };
       card.querySelector(".org-rot-ccw").onclick = async (e) => {
         e.stopPropagation();
         const res = await api("POST", "/api/rotate-page", { tab_id: tab.id, page_index: i, delta_cw_90: -1 });
@@ -2595,16 +2642,32 @@
     renderAll();
     showToast("Página en blanco añadida al final");
   };
-  $("org-merge-pdf").onclick = async () => {
+  async function mergePdfAction() {
     const tab = activeTab();
-    if (!tab) return;
-    const res = await api("POST", "/api/merge-pdf", { tab_id: tab.id });
-    state.app = res.state;
-    if (res.added_pages) {
-      renderAll();
-      showToast(`Se unieron ${res.added_pages} páginas`);
+    showLoading("Combinando archivos PDF...");
+    try {
+      const res = await api("POST", "/api/merge-pdf", { tab_id: tab ? tab.id : null });
+      state.app = res.state;
+      if (res.added_pages) {
+        state.blocksByPage.clear();
+        renderAll();
+        showToast(
+          tab
+            ? `Se unieron ${res.added_pages} páginas nuevas (Ctrl+Z deshacer)`
+            : `PDF combinado creado con ${res.added_pages} páginas`
+        );
+      } else {
+        hideLoading();
+      }
+    } catch (err) {
+      hideLoading();
+      showToast(err.message);
+    } finally {
+      if (state.organizeOpen) hideLoading();
     }
-  };
+  }
+
+  $("org-merge-pdf").onclick = mergePdfAction;
   $("org-page-numbers").onclick = async () => {
     const tab = activeTab();
     if (!tab) return;
@@ -2719,20 +2782,7 @@
       showToast(err.message);
     }
   };
-  $("btn-merge-pdf").onclick = async () => {
-    const tab = activeTab();
-    if (!tab) return;
-    try {
-      const res = await api("POST", "/api/merge-pdf", { tab_id: tab.id });
-      state.app = res.state;
-      if (res.added_pages) {
-        renderAll();
-        showToast(`Se combinaron ${res.added_pages} páginas nuevas`);
-      }
-    } catch (err) {
-      showToast(err.message);
-    }
-  };
+  $("btn-merge-pdf").onclick = mergePdfAction;
 
   $("btn-export").onclick = () => $("modal-export").classList.remove("hidden");
   $("btn-close-export").onclick = () => $("modal-export").classList.add("hidden");
