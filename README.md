@@ -25,8 +25,8 @@
 
 Descarga la última versión estable desde la sección [Releases](https://github.com/GonzaCass/LapiPDF/releases/latest):
 
-- **Instalador Windows**: `LapiPDF-Setup-0.5.1.exe`
-- **Versión Portable (ZIP)**: `LapiPDF-0.5.1-Portable.zip`
+- **Instalador Windows**: `LapiPDF-Setup-0.5.2.exe`
+- **Versión Portable (ZIP)**: `LapiPDF-0.5.2-Portable.zip`
 
 ## Arquitectura
 

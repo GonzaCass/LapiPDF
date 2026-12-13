@@ -581,14 +581,10 @@ html, body {
 
 .welcome-logo-wrap {
   display: inline-flex;
-  padding: 14px;
-  border-radius: 20px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
-  margin-bottom: 18px;
+  padding: 4px;
+  margin-bottom: 14px;
 }
-.welcome-logo { width: 80px; height: 80px; image-rendering: pixelated; }
+.welcome-logo { width: 88px; height: 88px; image-rendering: pixelated; }
 
 .welcome h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.025em; margin-bottom: 8px; }
 .welcome-sub { color: var(--text-2); font-size: 14px; line-height: 1.55; margin-bottom: 24px; }
