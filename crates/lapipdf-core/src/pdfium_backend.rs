@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use pdfium_render::prelude::*;
 
 use crate::engine::{
-    CharBox, DocumentMetadata, EditableTextBlock, NormalizedRect, OutlineItem, PageRotation,
-    PageSize, PdfDocument, PdfEngine, PdfError, RenderOptions, RenderedPage, SearchMatch,
-    SearchOptions,
+    AttachmentInfo, CharBox, DocumentMetadata, EditableTextBlock, NormalizedRect, OutlineItem,
+    PageRotation, PageSize, PdfDocument, PdfEngine, PdfError, RenderOptions, RenderedPage,
+    SearchMatch, SearchOptions,
 };
 
 thread_local! {
@@ -125,6 +125,83 @@ impl PdfEngine for PdfiumEngine {
         Ok(Box::new(PdfiumDocument {
             doc,
             file_size_bytes,
+        }))
+    }
+
+    fn create_blank(&self, width_pt: f32, height_pt: f32) -> Result<Box<dyn PdfDocument>, PdfError> {
+        let mut doc = self
+            .pdfium
+            .create_new_pdf()
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        doc.pages_mut()
+            .create_page_at_start(PdfPagePaperSize::Custom(
+                PdfPoints::new(width_pt),
+                PdfPoints::new(height_pt),
+            ))
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        Ok(Box::new(PdfiumDocument {
+            doc,
+            file_size_bytes: None,
+        }))
+    }
+
+    fn create_from_images(
+        &self,
+        image_paths: &[PathBuf],
+    ) -> Result<Box<dyn PdfDocument>, PdfError> {
+        if image_paths.is_empty() {
+            return Err(PdfError::EditFailed(
+                "No se seleccionaron imágenes.".to_string(),
+            ));
+        }
+        let mut doc = self
+            .pdfium
+            .create_new_pdf()
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+
+        for (i, path) in image_paths.iter().enumerate() {
+            let dyn_img = image::open(path)
+                .map_err(|e| PdfError::OpenFailed(format!("Imagen inválida ({}): {e}", path.display())))?;
+            let (iw, ih) = (dyn_img.width() as f32, dyn_img.height() as f32);
+            // Fit image cleanly inside A4 (595 x 842 pt) with 24pt margins, switching to landscape if wider
+            let (page_w, page_h) = if iw > ih { (842.0f32, 595.0f32) } else { (595.0f32, 842.0f32) };
+            let margin = 24.0f32;
+            let avail_w = page_w - margin * 2.0;
+            let avail_h = page_h - margin * 2.0;
+            let scale = (avail_w / iw).min(avail_h / ih);
+            let draw_w = iw * scale;
+            let draw_h = ih * scale;
+            let x = (page_w - draw_w) / 2.0;
+            let y = (page_h - draw_h) / 2.0;
+
+            let mut page = doc
+                .pages_mut()
+                .create_page_at_index(
+                    PdfPagePaperSize::Custom(PdfPoints::new(page_w), PdfPoints::new(page_h)),
+                    i as u16,
+                )
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+
+            let mut img_obj = PdfPageImageObject::new_with_size(
+                &doc,
+                &dyn_img,
+                PdfPoints::new(draw_w),
+                PdfPoints::new(draw_h),
+            )
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            img_obj
+                .translate(PdfPoints::new(x), PdfPoints::new(y))
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            page.objects_mut()
+                .add_image_object(img_obj)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            page.regenerate_content()
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        }
+
+        Ok(Box::new(PdfiumDocument {
+            doc,
+            file_size_bytes: None,
         }))
     }
 }
@@ -1160,5 +1237,121 @@ impl PdfDocument for PdfiumDocument {
                 .map_err(|e| PdfError::EditFailed(e.to_string()))?;
         }
         Ok(())
+    }
+
+    fn redact_region(&mut self, page_index: usize, norm_rect: NormalizedRect) -> Result<(), PdfError> {
+        let idx = u16::try_from(page_index).map_err(|_| PdfError::InvalidPage(page_index))?;
+        let mut page = self
+            .doc
+            .pages()
+            .get(idx)
+            .map_err(|_| PdfError::InvalidPage(page_index))?;
+        let page_w = page.width().value;
+        let page_h = page.height().value;
+
+        // 1. Remove any underlying native text objects intersecting the redaction box
+        let mut to_remove = Vec::new();
+        for (obj_idx, obj) in page.objects().iter().enumerate() {
+            if let Some(t) = obj.as_text_object() {
+                if let Ok(b) = t.bounds() {
+                    let r = Self::pdf_rect_to_normalized(b.to_rect(), page_w, page_h);
+                    if r.intersects(&norm_rect) {
+                        to_remove.push(obj_idx);
+                    }
+                }
+            }
+        }
+        for obj_idx in to_remove.into_iter().rev() {
+            let _ = page.objects_mut().remove_object_at_index(obj_idx);
+        }
+
+        // 2. Paint a solid opaque black redaction bar over the censored region
+        let left_pt = norm_rect.left.clamp(0.0, 1.0) * page_w;
+        let right_pt = norm_rect.right.clamp(0.0, 1.0) * page_w;
+        let top_pt = (1.0 - norm_rect.top.clamp(0.0, 1.0)) * page_h;
+        let bottom_pt = (1.0 - norm_rect.bottom.clamp(0.0, 1.0)) * page_h;
+
+        let pdf_rect = PdfRect::new(
+            PdfPoints::new(bottom_pt.min(top_pt)),
+            PdfPoints::new(left_pt.min(right_pt)),
+            PdfPoints::new(bottom_pt.max(top_pt)),
+            PdfPoints::new(left_pt.max(right_pt)),
+        );
+        let bar = PdfPagePathObject::new_rect(
+            &self.doc,
+            pdf_rect,
+            None,
+            None,
+            Some(PdfColor::new(12, 12, 14, 255)),
+        )
+        .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+
+        page.objects_mut()
+            .add_path_object(bar)
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        page.regenerate_content()
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        Ok(())
+    }
+
+    fn add_watermark(&mut self, text: &str, color_rgba: [u8; 4]) -> Result<(), PdfError> {
+        let label = text.trim();
+        if label.is_empty() {
+            return Ok(());
+        }
+        let count = self.page_count();
+        let font = self.doc.fonts_mut().helvetica_bold();
+        let color = PdfColor::new(color_rgba[0], color_rgba[1], color_rgba[2], color_rgba[3]);
+
+        for i in 0..count {
+            let mut page = self
+                .doc
+                .pages()
+                .get(i as u16)
+                .map_err(|_| PdfError::InvalidPage(i))?;
+            let page_w = page.width().value;
+            let page_h = page.height().value;
+
+            let font_size = (page_w / (label.len().max(6) as f32 * 0.95)).clamp(28.0, 72.0);
+            let mut text_obj = PdfPageTextObject::new(&self.doc, label, font, PdfPoints::new(font_size))
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            text_obj
+                .set_fill_color(color)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            let _ = text_obj.rotate_counter_clockwise_degrees(35.0);
+            text_obj
+                .translate(PdfPoints::new(page_w * 0.22), PdfPoints::new(page_h * 0.36))
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+
+            page.objects_mut()
+                .add_text_object(text_obj)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            page.regenerate_content()
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn attachments(&self) -> Vec<AttachmentInfo> {
+        self.doc
+            .attachments()
+            .iter()
+            .enumerate()
+            .map(|(index, att)| AttachmentInfo {
+                index,
+                name: att.name(),
+                size_bytes: att.len(),
+            })
+            .collect()
+    }
+
+    fn extract_attachment(&self, index: usize, dest_path: &Path) -> Result<(), PdfError> {
+        let att = self
+            .doc
+            .attachments()
+            .get(index as u16)
+            .map_err(|e| PdfError::OpenFailed(format!("Adjunto no encontrado: {e}")))?;
+        att.save_to_file(dest_path)
+            .map_err(|e| PdfError::SaveFailed(e.to_string()))
     }
 }

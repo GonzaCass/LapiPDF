@@ -2,9 +2,9 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use lapipdf_core::{
-    sample_pdf::generate_sample_pdf, DocumentMetadata, EditableTextBlock, NormalizedRect,
-    OutlineItem, PageRotation, PageSize, PdfDocument, PdfEngine, PdfError, PdfiumEngine,
-    RenderOptions, SearchMatch, SearchOptions,
+    sample_pdf::generate_sample_pdf, AttachmentInfo, DocumentMetadata, EditableTextBlock,
+    NormalizedRect, OutlineItem, PageRotation, PageSize, PdfDocument, PdfEngine, PdfError,
+    PdfiumEngine, RenderOptions, SearchMatch, SearchOptions,
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,12 +19,23 @@ pub struct SavedSignature {
     pub data_url: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PageComment {
+    pub id: String,
+    pub page_index: usize,
+    pub norm_x: f32,
+    pub norm_y: f32,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PersistedConfig {
     pub recent_files: Vec<PathBuf>,
     pub theme: String,
     #[serde(default)]
     pub signatures: Vec<SavedSignature>,
+    #[serde(default)]
+    pub favorite_tools: Vec<String>,
 }
 
 impl PersistedConfig {
@@ -38,6 +49,7 @@ impl PersistedConfig {
                 recent_files: Vec::new(),
                 theme: "system".to_string(),
                 signatures: Vec::new(),
+                favorite_tools: Vec::new(),
             };
         };
         let mut cfg: Self = std::fs::read_to_string(path)
@@ -89,6 +101,8 @@ pub struct TabDto {
     pub page_sizes: Vec<PageSizeDto>,
     pub outline: Vec<OutlineItem>,
     pub metadata: DocumentMetadata,
+    pub attachments: Vec<AttachmentInfo>,
+    pub comments: Vec<PageComment>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -100,6 +114,7 @@ pub struct AppStateDto {
     pub active_tab_id: Option<u64>,
     pub recent_files: Vec<String>,
     pub signatures: Vec<SavedSignature>,
+    pub favorite_tools: Vec<String>,
 }
 
 pub struct OpenTab {
@@ -112,6 +127,8 @@ pub struct OpenTab {
     pub page_sizes: Vec<PageSize>,
     pub outline: Vec<OutlineItem>,
     pub metadata: DocumentMetadata,
+    pub attachments: Vec<AttachmentInfo>,
+    pub comments: Vec<PageComment>,
     pub undo_stack: Vec<Vec<u8>>,
     pub redo_stack: Vec<Vec<u8>>,
 }
@@ -129,6 +146,7 @@ impl OpenTab {
         self.page_sizes = sizes;
         self.outline = self.doc.outline();
         self.metadata = self.doc.metadata();
+        self.attachments = self.doc.attachments();
     }
 
     pub fn push_undo_snapshot(&mut self) {
@@ -161,6 +179,8 @@ impl OpenTab {
                 .collect(),
             outline: self.outline.clone(),
             metadata: self.metadata.clone(),
+            attachments: self.attachments.clone(),
+            comments: self.comments.clone(),
         }
     }
 }
@@ -213,6 +233,7 @@ impl BackendState {
                 .map(|p| p.display().to_string())
                 .collect(),
             signatures: self.config.signatures.clone(),
+            favorite_tools: self.config.favorite_tools.clone(),
         }
     }
 
@@ -266,6 +287,8 @@ impl BackendState {
             page_sizes: Vec::new(),
             outline: Vec::new(),
             metadata: DocumentMetadata::default(),
+            attachments: Vec::new(),
+            comments: Vec::new(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         };
@@ -808,6 +831,167 @@ impl BackendState {
         Ok(())
     }
 
+    pub fn create_blank_tab(&mut self, width_pt: f32, height_pt: f32) -> Result<u64, String> {
+        let engine = self
+            .engine
+            .as_ref()
+            .ok_or_else(|| "Motor PDF no inicializado.".to_string())?;
+        let doc = engine
+            .create_blank(width_pt, height_pt)
+            .map_err(|e| e.to_string())?;
+        let id = self.push_doc("Nuevo_documento.pdf".to_string(), None, doc);
+        if let Some(t) = self.tab_by_id_mut(id) {
+            t.modified = true;
+        }
+        Ok(id)
+    }
+
+    pub fn create_from_images_dialog(&mut self) -> Result<Option<u64>, String> {
+        let Some(files) = rfd::FileDialog::new()
+            .add_filter("Imágenes (PNG, JPG)", &["png", "jpg", "jpeg"])
+            .pick_files()
+        else {
+            return Ok(None);
+        };
+        if files.is_empty() {
+            return Ok(None);
+        }
+        let engine = self
+            .engine
+            .as_ref()
+            .ok_or_else(|| "Motor PDF no inicializado.".to_string())?;
+        let doc = engine
+            .create_from_images(&files)
+            .map_err(|e| e.to_string())?;
+        let id = self.push_doc("Imagenes_convertidas.pdf".to_string(), None, doc);
+        if let Some(t) = self.tab_by_id_mut(id) {
+            t.modified = true;
+        }
+        Ok(Some(id))
+    }
+
+    pub fn pick_image_data_url(&self) -> Result<Option<String>, String> {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Imágenes (PNG, JPG)", &["png", "jpg", "jpeg"])
+            .pick_file()
+        else {
+            return Ok(None);
+        };
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        let mime = if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.eq_ignore_ascii_case("png"))
+            .unwrap_or(false)
+        {
+            "image/png"
+        } else {
+            "image/jpeg"
+        };
+        Ok(Some(format!("data:{mime};base64,{}", encode_base64(&bytes))))
+    }
+
+    pub fn redact_region(
+        &mut self,
+        tab_id: u64,
+        page_idx: usize,
+        rect: NormalizedRect,
+    ) -> Result<u64, String> {
+        let tab = self
+            .tab_by_id_mut(tab_id)
+            .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+        tab.push_undo_snapshot();
+        tab.doc
+            .redact_region(page_idx, rect)
+            .map_err(|e| e.to_string())?;
+        tab.modified = true;
+        tab.revision += 1;
+        Ok(tab.revision)
+    }
+
+    pub fn add_watermark(
+        &mut self,
+        tab_id: u64,
+        text: &str,
+        color_rgba: [u8; 4],
+    ) -> Result<(), String> {
+        let tab = self
+            .tab_by_id_mut(tab_id)
+            .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+        tab.push_undo_snapshot();
+        tab.doc
+            .add_watermark(text, color_rgba)
+            .map_err(|e| e.to_string())?;
+        tab.modified = true;
+        tab.revision += 1;
+        Ok(())
+    }
+
+    pub fn add_comment(
+        &mut self,
+        tab_id: u64,
+        page_idx: usize,
+        norm_x: f32,
+        norm_y: f32,
+        text: String,
+    ) -> Result<(), String> {
+        let tab = self
+            .tab_by_id_mut(tab_id)
+            .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+        let id = format!(
+            "c_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        );
+        tab.comments.push(PageComment {
+            id,
+            page_index: page_idx,
+            norm_x,
+            norm_y,
+            text,
+        });
+        Ok(())
+    }
+
+    pub fn delete_comment(&mut self, tab_id: u64, comment_id: &str) {
+        if let Some(tab) = self.tab_by_id_mut(tab_id) {
+            tab.comments.retain(|c| c.id != comment_id);
+        }
+    }
+
+    pub fn extract_attachment_dialog(
+        &self,
+        tab_id: u64,
+        att_index: usize,
+    ) -> Result<Option<String>, String> {
+        let tab = self
+            .tab_by_id(tab_id)
+            .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+        let name = tab
+            .attachments
+            .get(att_index)
+            .map(|a| a.name.clone())
+            .unwrap_or_else(|| "adjunto.bin".to_string());
+        let Some(dest) = rfd::FileDialog::new().set_file_name(&name).save_file() else {
+            return Ok(None);
+        };
+        tab.doc
+            .extract_attachment(att_index, &dest)
+            .map_err(|e| e.to_string())?;
+        Ok(Some(dest.display().to_string()))
+    }
+
+    pub fn toggle_favorite_tool(&mut self, tool_id: String) {
+        if let Some(pos) = self.config.favorite_tools.iter().position(|t| t == &tool_id) {
+            self.config.favorite_tools.remove(pos);
+        } else {
+            self.config.favorite_tools.push(tool_id);
+        }
+        self.config.save();
+    }
+
     pub fn export_page_png(&self, tab_id: u64, page_idx: usize) -> Result<Option<String>, String> {
         let tab = self
             .tab_by_id(tab_id)
@@ -1026,4 +1210,28 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
         }
     }
     Ok(out)
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
 }

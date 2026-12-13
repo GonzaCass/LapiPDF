@@ -14,6 +14,11 @@
 
 ## Key Features
 
+- **3-Pane Workspace & Searchable Tool Catalog**: Left searchable **Tools** panel (`Herramientas ▾`) organized into 6 categories with persistent **Favorites**, center document canvas + contextual bar, and right 4-tab **Document Inspector** (**Pages**, **Bookmarks**, **Comments**, **Attachments**).
+- **Create & Convert**: Create new blank A4 PDFs, convert images (`PNG`/`JPG`/`BMP`/`WEBP`) into multi-page PDFs, and insert movable/resizable images onto any page.
+- **Permanent Redaction & Watermarks**: Redact sensitive text/areas permanently (removes intersecting native text + opaque black bar) and apply watermarks across all pages.
+- **Sticky-note Comments & Calibrated Measure**: Place numbered sticky notes synchronized with the right **Comments** panel, and measure real distances (`mm`, `cm`, `in`, `pt`) and angles directly on the page.
+- **Embedded Attachments**: Inspect and extract files attached inside PDF documents from the **Attachments** tab.
 - **In-place text editing preserving original fonts**: Click **Edit PDF** to edit and move text directly on the page (via PDFium in-place text objects) while keeping the original font, size, weight, and color.
 - **Built-in offline OCR**: Powered by Windows' native `Windows.Media.Ocr` engine to recognize and edit text even in scanned PDFs.
 - **Interactive signatures**: Create signatures by drawing on a pad, typing in cursive, or importing an image; place them on any page, move them, and resize them interactively from the corners.
@@ -31,8 +36,8 @@
 
 Get the latest stable build from [GitHub Releases](https://github.com/GonzaCass/LapiPDF/releases/latest):
 
-- **Windows Installer**: `LapiPDF-Setup-0.6.0.exe`
-- **Portable Windows ZIP**: `LapiPDF-0.6.0-Portable.zip`
+- **Windows Installer**: `LapiPDF-Setup-0.7.0.exe`
+- **Portable Windows ZIP**: `LapiPDF-0.7.0-Portable.zip`
 
 ## Architecture
 

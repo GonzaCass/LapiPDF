@@ -239,6 +239,13 @@ pub struct EditableTextBlock {
     pub color_rgba: [u8; 4],
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AttachmentInfo {
+    pub index: usize,
+    pub name: String,
+    pub size_bytes: usize,
+}
+
 /// Engine-agnostic PDF engine trait (implemented by PDFium, and extensible to pure-Rust engines).
 pub trait PdfEngine {
     fn engine_name(&self) -> &'static str;
@@ -254,6 +261,10 @@ pub trait PdfEngine {
         bytes: Vec<u8>,
         password: Option<&str>,
     ) -> Result<Box<dyn PdfDocument>, PdfError>;
+
+    fn create_blank(&self, width_pt: f32, height_pt: f32) -> Result<Box<dyn PdfDocument>, PdfError>;
+
+    fn create_from_images(&self, image_paths: &[std::path::PathBuf]) -> Result<Box<dyn PdfDocument>, PdfError>;
 }
 
 /// Engine-agnostic loaded PDF document trait.
@@ -395,6 +406,18 @@ pub trait PdfDocument {
 
     /// Stamp clean page numbers at the bottom-center of every page.
     fn add_page_numbers(&mut self, prefix: &str) -> Result<(), PdfError>;
+
+    /// Permanently redact a region: removes intersecting native text objects and paints an opaque black bar.
+    fn redact_region(&mut self, page_index: usize, norm_rect: NormalizedRect) -> Result<(), PdfError>;
+
+    /// Apply a translucent text watermark across every page of the document.
+    fn add_watermark(&mut self, text: &str, color_rgba: [u8; 4]) -> Result<(), PdfError>;
+
+    /// List embedded file attachments inside the PDF.
+    fn attachments(&self) -> Vec<AttachmentInfo>;
+
+    /// Extract an embedded attachment by index to disk.
+    fn extract_attachment(&self, index: usize, dest_path: &Path) -> Result<(), PdfError>;
 }
 
 #[cfg(test)]

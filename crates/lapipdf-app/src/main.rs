@@ -286,6 +286,52 @@ struct InstallUpdateReq {
     download_url: String,
 }
 
+#[derive(Deserialize)]
+struct CreateBlankReq {
+    width_pt: f32,
+    height_pt: f32,
+}
+
+#[derive(Deserialize)]
+struct RedactReq {
+    tab_id: u64,
+    page_index: usize,
+    rect: NormalizedRect,
+}
+
+#[derive(Deserialize)]
+struct WatermarkReq {
+    tab_id: u64,
+    text: String,
+    color_rgba: [u8; 4],
+}
+
+#[derive(Deserialize)]
+struct AddCommentReq {
+    tab_id: u64,
+    page_index: usize,
+    norm_x: f32,
+    norm_y: f32,
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct DeleteCommentReq {
+    tab_id: u64,
+    comment_id: String,
+}
+
+#[derive(Deserialize)]
+struct ExtractAttachmentReq {
+    tab_id: u64,
+    index: usize,
+}
+
+#[derive(Deserialize)]
+struct FavoriteToolReq {
+    tool_id: String,
+}
+
 fn handle_worker_req(
     state: &mut BackendState,
     req: &WorkerReq,
@@ -753,6 +799,97 @@ fn handle_worker_req(
                 Ok(path) => WorkerResp::ok_json(serde_json::json!({ "path": path })),
                 Err(e) => WorkerResp::err(500, e),
             }
+        }
+
+        ("POST", ["api", "create-blank"]) => {
+            let Ok(p) = serde_json::from_slice::<CreateBlankReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match state.create_blank_tab(p.width_pt, p.height_pt) {
+                Ok(_) => {
+                    update_window_title(state, proxy);
+                    WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
+                }
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("POST", ["api", "images-to-pdf"]) => match state.create_from_images_dialog() {
+            Ok(_) => {
+                update_window_title(state, proxy);
+                WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
+            }
+            Err(e) => WorkerResp::err(500, e),
+        },
+
+        ("POST", ["api", "pick-image"]) => match state.pick_image_data_url() {
+            Ok(data_url) => WorkerResp::ok_json(serde_json::json!({ "data_url": data_url })),
+            Err(e) => WorkerResp::err(500, e),
+        },
+
+        ("POST", ["api", "redact"]) => {
+            let Ok(p) = serde_json::from_slice::<RedactReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match state.redact_region(p.tab_id, p.page_index, p.rect) {
+                Ok(rev) => {
+                    update_window_title(state, proxy);
+                    WorkerResp::ok_json(serde_json::json!({
+                        "revision": rev,
+                        "state": state.snapshot()
+                    }))
+                }
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("POST", ["api", "watermark"]) => {
+            let Ok(p) = serde_json::from_slice::<WatermarkReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match state.add_watermark(p.tab_id, &p.text, p.color_rgba) {
+                Ok(()) => {
+                    update_window_title(state, proxy);
+                    WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
+                }
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("POST", ["api", "add-comment"]) => {
+            let Ok(p) = serde_json::from_slice::<AddCommentReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match state.add_comment(p.tab_id, p.page_index, p.norm_x, p.norm_y, p.text) {
+                Ok(()) => WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() })),
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("POST", ["api", "delete-comment"]) => {
+            let Ok(p) = serde_json::from_slice::<DeleteCommentReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            state.delete_comment(p.tab_id, &p.comment_id);
+            WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
+        }
+
+        ("POST", ["api", "extract-attachment"]) => {
+            let Ok(p) = serde_json::from_slice::<ExtractAttachmentReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            match state.extract_attachment_dialog(p.tab_id, p.index) {
+                Ok(path) => WorkerResp::ok_json(serde_json::json!({ "path": path })),
+                Err(e) => WorkerResp::err(500, e),
+            }
+        }
+
+        ("POST", ["api", "toggle-favorite"]) => {
+            let Ok(p) = serde_json::from_slice::<FavoriteToolReq>(&req.body) else {
+                return WorkerResp::err(400, "JSON inválido");
+            };
+            state.toggle_favorite_tool(p.tool_id);
+            WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
         }
 
         ("POST", ["api", "export-page-png"]) => {

@@ -4,7 +4,11 @@
   const state = {
     app: null,
     themePref: "system",
-    tool: "select", // select | hand | draw | line | rect | highlight | stamp | sign | edit
+    tool: "select", // select | hand | draw | line | rect | highlight | stamp | sign | edit | comment | redact | measure
+    toolsCatalogOpen: false,
+    toolsQuery: "",
+    measureUnit: "mm",
+    commentsFilter: "",
     drawColor: [37, 99, 235, 255],
     strokeWidth: 2.5,
     highlightRgba: [255, 224, 66, 115],
@@ -349,6 +353,37 @@
       });
       $("ctx-new-sig").onclick = openSignatureModal;
       $("ctx-done").onclick = () => setTool("select");
+    } else if (state.tool === "comment") {
+      bar.innerHTML = `
+        <div class="context-group">
+          <strong>Agregar comentario:</strong> haz clic en cualquier punto de la página para fijar una nota adhesiva (se sincroniza con el panel <strong>Notas</strong>).
+        </div>
+        <button class="btn-subtle" id="ctx-done">Listo</button>`;
+      $("ctx-done").onclick = () => setTool("select");
+    } else if (state.tool === "redact") {
+      bar.innerHTML = `
+        <div class="context-group">
+          <strong>Censurar (permanente):</strong> arrastra un rectángulo sobre el texto o área a ocultar. Elimina texto nativo subyacente y coloca barra negra opaca.
+        </div>
+        <button class="btn-subtle" id="ctx-done">Listo</button>`;
+      $("ctx-done").onclick = () => setTool("select");
+    } else if (state.tool === "measure") {
+      bar.innerHTML = `
+        <div class="context-group">
+          <strong>Medir distancia y ángulo:</strong> arrastra entre dos puntos de la página.
+          <span>Unidad:</span>
+          <select id="ctx-measure-unit" class="pill-select">
+            <option value="mm" ${state.measureUnit === "mm" ? "selected" : ""}>mm</option>
+            <option value="cm" ${state.measureUnit === "cm" ? "selected" : ""}>cm</option>
+            <option value="in" ${state.measureUnit === "in" ? "selected" : ""}>pulgadas (in)</option>
+            <option value="pt" ${state.measureUnit === "pt" ? "selected" : ""}>puntos (pt)</option>
+          </select>
+        </div>
+        <button class="btn-subtle" id="ctx-done">Listo</button>`;
+      $("ctx-measure-unit").onchange = (e) => {
+        state.measureUnit = e.target.value;
+      };
+      $("ctx-done").onclick = () => setTool("select");
     }
   }
 
@@ -376,14 +411,394 @@
     $("btn-redo").disabled = !tab || !tab.can_redo;
   }
 
+  // =========================================================================
+  // Left Searchable Tool Catalog (INTERFAZ.md — 6 groups + Favorites)
+  // =========================================================================
+  async function insertImageIntoCurrentPage() {
+    const tab = activeTab();
+    if (!tab) return;
+    try {
+      const res = await api("POST", "/api/pick-image");
+      if (!res.data_url) return;
+      const pageIdx = state.currentPage;
+      const w = 0.28;
+      const h = 0.22;
+      state.placedSigs.push({
+        uid: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        tabId: tab.id,
+        pageIdx,
+        left: 0.36,
+        top: 0.28,
+        width: w,
+        height: h,
+        dataUrl: res.data_url,
+      });
+      const overlay = document.querySelector(`.page-overlay[data-page="${pageIdx}"]`);
+      if (overlay) {
+        const wrap = overlay.closest(".page-wrapper");
+        renderPlacedSignaturesOnPage(overlay, tab, pageIdx, wrap.clientWidth, wrap.clientHeight);
+      }
+      renderTabStrip();
+      setTool("select");
+      showToast("Imagen insertada: arrastra para mover, usa las esquinas para redimensionar y pulsa ✓ Fijar");
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  const TOOL_CATALOG = [
+    // 1. Crear y convertir
+    {
+      id: "create-blank",
+      group: "Crear y convertir",
+      label: "Crear PDF en blanco (A4)",
+      keywords: "nuevo crear vacio blanco hoja a4",
+      requiresDoc: false,
+      action: async () => {
+        const res = await api("POST", "/api/create-blank", { width_pt: 595.0, height_pt: 842.0 });
+        state.app = res.state;
+        state.currentPage = 0;
+        renderAll();
+        showToast("Nuevo PDF en blanco creado");
+      },
+    },
+    {
+      id: "images-to-pdf",
+      group: "Crear y convertir",
+      label: "Convertir imágenes a PDF",
+      keywords: "convertir imagen png jpg foto bmp crear pdf",
+      requiresDoc: false,
+      action: async () => {
+        const res = await api("POST", "/api/images-to-pdf");
+        state.app = res.state;
+        state.currentPage = 0;
+        renderAll();
+        showToast("PDF creado desde imágenes");
+      },
+    },
+    {
+      id: "export-pdf",
+      group: "Crear y convertir",
+      label: "Exportar PDF (Word, Excel, PNG, TXT)",
+      keywords: "exportar docx word xlsx excel png imagen texto",
+      requiresDoc: true,
+      action: () => $("modal-export").classList.remove("hidden"),
+    },
+    {
+      id: "merge-files",
+      group: "Crear y convertir",
+      label: "Combinar / unir archivos PDF",
+      keywords: "combinar unir juntar anexar merge pdf",
+      requiresDoc: true,
+      action: () => $("btn-merge-pdf").click(),
+    },
+    // 2. Editar y organizar
+    {
+      id: "edit-pdf",
+      group: "Editar y organizar",
+      label: "Editar texto (OCR automático)",
+      keywords: "editar texto ocr fuente mover modificar",
+      requiresDoc: true,
+      action: () => setTool("edit"),
+    },
+    {
+      id: "organize-pages",
+      group: "Editar y organizar",
+      label: "Organizar páginas (mesa de trabajo)",
+      keywords: "organizar paginas ordenar arrastrar rotar duplicar extraer eliminar",
+      requiresDoc: true,
+      action: () => {
+        if (!state.organizeOpen) toggleOrganize();
+      },
+    },
+    {
+      id: "insert-image",
+      group: "Editar y organizar",
+      label: "Insertar imagen en la página",
+      keywords: "insertar imagen foto logo png jpg",
+      requiresDoc: true,
+      action: insertImageIntoCurrentPage,
+    },
+    {
+      id: "watermark",
+      group: "Editar y organizar",
+      label: "Marca de agua",
+      keywords: "marca agua watermark confidencial borrador fondo",
+      requiresDoc: true,
+      action: async () => {
+        const tab = activeTab();
+        if (!tab) return;
+        const text = window.prompt("Texto para la marca de agua (se aplica a todas las páginas):", "CONFIDENCIAL");
+        if (!text || !text.trim()) return;
+        try {
+          const res = await api("POST", "/api/watermark", {
+            tab_id: tab.id,
+            text: text.trim(),
+            color_rgba: [130, 138, 152, 85],
+          });
+          state.app = res.state;
+          renderAll();
+          showToast("Marca de agua aplicada (Ctrl+Z para deshacer)");
+        } catch (err) {
+          showToast(err.message);
+        }
+      },
+    },
+    {
+      id: "page-numbers",
+      group: "Editar y organizar",
+      label: "Numerar páginas",
+      keywords: "numerar paginas encabezado pie numero",
+      requiresDoc: true,
+      action: () => $("org-page-numbers").click(),
+    },
+    // 3. Revisar
+    {
+      id: "comment-note",
+      group: "Revisar",
+      label: "Agregar comentario (nota)",
+      keywords: "comentario nota adhesiva revisar anotacion",
+      requiresDoc: true,
+      action: () => {
+        setTool("comment");
+        openInspectorTab("comments");
+      },
+    },
+    {
+      id: "draw-pen",
+      group: "Revisar",
+      label: "Lápiz / dibujo libre",
+      keywords: "lapiz dibujar trazo mano alzada subrayar",
+      requiresDoc: true,
+      action: () => setTool("draw"),
+    },
+    {
+      id: "highlight",
+      group: "Revisar",
+      label: "Resaltar texto o área",
+      keywords: "resaltar marcador amarillo destacar",
+      requiresDoc: true,
+      action: () => setTool("highlight"),
+    },
+    {
+      id: "draw-line",
+      group: "Revisar",
+      label: "Línea recta",
+      keywords: "linea recta flecha subrayado vector",
+      requiresDoc: true,
+      action: () => setTool("line"),
+    },
+    {
+      id: "draw-rect",
+      group: "Revisar",
+      label: "Rectángulo / recuadro",
+      keywords: "rectangulo cuadro caja forma",
+      requiresDoc: true,
+      action: () => setTool("rect"),
+    },
+    {
+      id: "stamp",
+      group: "Revisar",
+      label: "Estampar sello",
+      keywords: "sello aprobado confidencial borrador revisado",
+      requiresDoc: true,
+      action: () => setTool("stamp"),
+    },
+    {
+      id: "physical-ruler",
+      group: "Revisar",
+      label: "Regla física (estilo Recortes)",
+      keywords: "regla fisica subrayar recortes rotar",
+      requiresDoc: true,
+      action: toggleRuler,
+    },
+    {
+      id: "measure",
+      group: "Revisar",
+      label: "Medir distancia y ángulo",
+      keywords: "medir distancia mm cm pulgadas angulo calibrar",
+      requiresDoc: true,
+      action: () => setTool("measure"),
+    },
+    // 4. Formularios y firmas
+    {
+      id: "fill-sign",
+      group: "Formularios y firmas",
+      label: "Rellenar y firmar",
+      keywords: "firmar firma rellenar documento",
+      requiresDoc: true,
+      action: () => setTool("sign"),
+    },
+    {
+      id: "new-signature",
+      group: "Formularios y firmas",
+      label: "Crear nueva firma",
+      keywords: "crear nueva firma dibujar escribir subir",
+      requiresDoc: false,
+      action: openSignatureModal,
+    },
+    // 5. Proteger y publicar
+    {
+      id: "redact",
+      group: "Proteger y publicar",
+      label: "Censurar texto o área",
+      keywords: "censurar redactar ocultar borrar confidencial proteger",
+      requiresDoc: true,
+      action: () => setTool("redact"),
+    },
+    {
+      id: "doc-props",
+      group: "Proteger y publicar",
+      label: "Propiedades del documento",
+      keywords: "propiedades metadatos autor cifrado informacion",
+      requiresDoc: true,
+      action: openPropsModal,
+    },
+    {
+      id: "print-doc",
+      group: "Proteger y publicar",
+      label: "Imprimir documento",
+      keywords: "imprimir impresora papel",
+      requiresDoc: true,
+      action: printCurrentNative,
+    },
+    // 6. Avanzadas
+    {
+      id: "search-doc",
+      group: "Avanzadas",
+      label: "Buscar en el PDF (Ctrl+F)",
+      keywords: "buscar encontrar texto palabras",
+      requiresDoc: true,
+      action: () => {
+        $("search-bar").classList.remove("hidden");
+        $("search-input").focus();
+      },
+    },
+    {
+      id: "check-updates",
+      group: "Avanzadas",
+      label: "Buscar actualizaciones",
+      keywords: "actualizar version github update",
+      requiresDoc: false,
+      action: () => checkUpdates(false),
+    },
+  ];
+
+  function openInspectorTab(tabName) {
+    if (!activeTab()) return;
+    state.sidebarTab = tabName;
+    if (!state.sidebarOpen) {
+      state.sidebarOpen = true;
+      if (window.innerWidth < 1080) state.toolsCatalogOpen = false;
+    }
+    document.querySelectorAll(".sidebar-tab").forEach((b) => {
+      b.classList.toggle("active", b.dataset.side === tabName);
+    });
+    renderAll();
+  }
+
+  function toggleToolsCatalog() {
+    state.toolsCatalogOpen = !state.toolsCatalogOpen;
+    if (state.toolsCatalogOpen && window.innerWidth < 1080 && state.sidebarOpen) {
+      state.sidebarOpen = false;
+    }
+    renderAll();
+    if (state.toolsCatalogOpen) {
+      setTimeout(() => $("tools-search")?.focus(), 20);
+    }
+  }
+
+  function renderToolsCatalog() {
+    const panel = $("tools-panel");
+    const btn = $("btn-tools-catalog");
+    panel.classList.toggle("hidden", !state.toolsCatalogOpen);
+    btn.classList.toggle("active", state.toolsCatalogOpen);
+    if (!state.toolsCatalogOpen) return;
+
+    const listEl = $("tools-list");
+    listEl.innerHTML = "";
+    const q = state.toolsQuery.trim().toLowerCase();
+    const hasDoc = Boolean(activeTab());
+    const favSet = new Set(state.app?.favorite_tools || []);
+
+    const matches = (t) =>
+      !q || t.label.toLowerCase().includes(q) || t.keywords.toLowerCase().includes(q) || t.group.toLowerCase().includes(q);
+
+    const makeItem = (tool) => {
+      const row = document.createElement("div");
+      row.className = "tool-cat-item" + (tool.requiresDoc && !hasDoc ? " disabled" : "");
+      const label = document.createElement("span");
+      label.textContent = tool.label;
+      const star = document.createElement("button");
+      star.className = "tool-fav-btn" + (favSet.has(tool.id) ? " active" : "");
+      star.title = favSet.has(tool.id) ? "Quitar de favoritos" : "Fijar en favoritos";
+      star.textContent = favSet.has(tool.id) ? "★" : "☆";
+      star.onclick = async (e) => {
+        e.stopPropagation();
+        try {
+          const res = await api("POST", "/api/toggle-favorite", { tool_id: tool.id });
+          state.app = res.state;
+          renderToolsCatalog();
+        } catch (err) {
+          showToast(err.message);
+        }
+      };
+      row.onclick = () => {
+        if (tool.requiresDoc && !hasDoc) return;
+        if (window.innerWidth < 1080) {
+          state.toolsCatalogOpen = false;
+          renderToolsCatalog();
+        }
+        tool.action();
+      };
+      row.append(label, star);
+      return row;
+    };
+
+    const favTools = TOOL_CATALOG.filter((t) => favSet.has(t.id) && matches(t));
+    if (favTools.length > 0) {
+      const h = document.createElement("div");
+      h.className = "tool-group-title";
+      h.textContent = "★ Favoritos";
+      listEl.appendChild(h);
+      favTools.forEach((t) => listEl.appendChild(makeItem(t)));
+    }
+
+    const groups = [
+      "Crear y convertir",
+      "Editar y organizar",
+      "Revisar",
+      "Formularios y firmas",
+      "Proteger y publicar",
+      "Avanzadas",
+    ];
+    let totalRendered = favTools.length;
+    groups.forEach((grp) => {
+      const items = TOOL_CATALOG.filter((t) => t.group === grp && matches(t));
+      if (items.length === 0) return;
+      totalRendered += items.length;
+      const h = document.createElement("div");
+      h.className = "tool-group-title";
+      h.textContent = grp;
+      listEl.appendChild(h);
+      items.forEach((t) => listEl.appendChild(makeItem(t)));
+    });
+
+    if (totalRendered === 0) {
+      listEl.innerHTML = `<div style="color:var(--text-3);font-size:12px;padding:12px 8px;">No se encontraron herramientas para "${state.toolsQuery}".</div>`;
+    }
+  }
+
   function renderAll() {
     const tab = activeTab();
     const hasDoc = Boolean(tab);
 
-    ["btn-save", "btn-export", "btn-print"].forEach((id) => ($(id).disabled = !hasDoc));
+    ["btn-save", "btn-export", "btn-print", "btn-search", "btn-rot-ccw", "btn-rot-cw", "btn-props", "btn-sidebar"].forEach(
+      (id) => ($(id).disabled = !hasDoc)
+    );
     updateUndoRedoButtons(tab);
 
-    $("toolbar").classList.toggle("hidden", !hasDoc);
+    $("doc-only-tools").classList.toggle("hidden", !hasDoc);
     $("btn-sidebar").classList.toggle("active", state.sidebarOpen && hasDoc && !state.organizeOpen);
     $("sidebar").classList.toggle("hidden", !state.sidebarOpen || !hasDoc || state.organizeOpen);
     $("tabstrip").classList.toggle("hidden", !hasDoc);
@@ -397,6 +812,7 @@
       state.rulerVisible = false;
       rulerEl.classList.add("hidden");
     }
+    renderToolsCatalog();
     updateContextBar();
 
     if (!hasDoc) {
@@ -630,12 +1046,22 @@
     strip.appendChild(add);
   }
 
+  function formatBytes(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
   function renderSidebar(tab) {
     const thumbsEl = $("sidebar-thumbs");
     const bmEl = $("sidebar-bookmarks");
+    const cmEl = $("sidebar-comments");
+    const attEl = $("sidebar-attachments");
     $("page-actions").classList.toggle("hidden", state.sidebarTab !== "thumbs");
     thumbsEl.classList.toggle("hidden", state.sidebarTab !== "thumbs");
     bmEl.classList.toggle("hidden", state.sidebarTab !== "bookmarks");
+    cmEl.classList.toggle("hidden", state.sidebarTab !== "comments");
+    attEl.classList.toggle("hidden", state.sidebarTab !== "attachments");
 
     const inv = document.documentElement.getAttribute("data-theme") === "night" ? 1 : 0;
     thumbsEl.innerHTML = "";
@@ -686,6 +1112,82 @@
         });
       };
       renderItems(tab.outline, 0);
+    }
+
+    // Comments tab (bidirectional sync with page pins!)
+    cmEl.innerHTML = "";
+    const filterWrap = document.createElement("div");
+    filterWrap.style.marginBottom = "8px";
+    filterWrap.innerHTML = `<input type="text" class="tools-search" placeholder="Filtrar notas..." value="${state.commentsFilter.replace(/"/g, "&quot;")}" />`;
+    const filterInput = filterWrap.querySelector("input");
+    filterInput.oninput = (e) => {
+      state.commentsFilter = e.target.value;
+      renderSidebar(activeTab());
+    };
+    cmEl.appendChild(filterWrap);
+
+    const allComments = tab.comments || [];
+    const cq = state.commentsFilter.trim().toLowerCase();
+    const filteredComments = allComments.filter((c) => !cq || c.text.toLowerCase().includes(cq));
+    if (filteredComments.length === 0) {
+      const empty = document.createElement("div");
+      empty.style.cssText = "color:var(--text-3);font-size:12.5px;padding:6px 4px;";
+      empty.textContent = allComments.length
+        ? "Sin notas que coincidan con el filtro."
+        : "Sin notas todavía. Usa el botón de comentario y haz clic en la página.";
+      cmEl.appendChild(empty);
+    } else {
+      filteredComments.forEach((c) => {
+        const card = document.createElement("div");
+        card.className = "comment-card";
+        const head = document.createElement("div");
+        head.className = "comment-card-head";
+        head.innerHTML = `<span>Página ${c.page_index + 1}</span>`;
+        const del = document.createElement("button");
+        del.className = "tool-fav-btn";
+        del.textContent = "×";
+        del.title = "Eliminar nota";
+        del.onclick = async (e) => {
+          e.stopPropagation();
+          const res = await api("POST", "/api/delete-comment", { tab_id: tab.id, comment_id: c.id });
+          state.app = res.state;
+          renderAll();
+        };
+        head.appendChild(del);
+        const body = document.createElement("div");
+        body.textContent = c.text;
+        card.append(head, body);
+        card.onclick = () => scrollToPage(c.page_index);
+        cmEl.appendChild(card);
+      });
+    }
+
+    // Attachments tab
+    attEl.innerHTML = "";
+    const atts = tab.attachments || [];
+    if (atts.length === 0) {
+      attEl.innerHTML = `<div style="color:var(--text-3);font-size:12.5px;padding:8px;">Este PDF no contiene archivos adjuntos.</div>`;
+    } else {
+      atts.forEach((a) => {
+        const card = document.createElement("div");
+        card.className = "att-card";
+        const info = document.createElement("div");
+        info.innerHTML = `<div style="font-weight:600;word-break:break-all;"></div><div style="color:var(--text-3);font-size:11px;">${formatBytes(a.size_bytes)}</div>`;
+        info.firstChild.textContent = a.name;
+        const btn = document.createElement("button");
+        btn.className = "btn-mini";
+        btn.textContent = "Guardar";
+        btn.onclick = async () => {
+          try {
+            const res = await api("POST", "/api/extract-attachment", { tab_id: tab.id, index: a.index });
+            if (res.path) showToast(`Adjunto guardado en ${res.path}`);
+          } catch (err) {
+            showToast(err.message);
+          }
+        };
+        card.append(info, btn);
+        attEl.appendChild(card);
+      });
     }
   }
 
@@ -738,6 +1240,7 @@
       wrap.append(img, overlay);
       container.appendChild(wrap);
       renderPlacedSignaturesOnPage(overlay, tab, i, dispW, dispH);
+      renderCommentsOnPage(overlay, tab, i);
     }
 
     paintSearchHighlights();
@@ -913,16 +1416,156 @@
     updateUndoRedoButtons(tab);
   }
 
+  function renderCommentsOnPage(overlay, tab, pageIdx) {
+    overlay.querySelectorAll(".comment-pin").forEach((el) => el.remove());
+    const comments = (tab.comments || []).filter((c) => c.page_index === pageIdx);
+    comments.forEach((c, idx) => {
+      const pin = document.createElement("div");
+      pin.className = "comment-pin";
+      pin.style.left = `${c.norm_x * 100}%`;
+      pin.style.top = `${c.norm_y * 100}%`;
+      pin.title = c.text;
+      pin.textContent = String(idx + 1);
+      pin.onclick = (e) => {
+        e.stopPropagation();
+        openInspectorTab("comments");
+        showToast(`Nota: ${c.text}`);
+      };
+      overlay.appendChild(pin);
+    });
+  }
+
   function setupOverlayInteractions(overlay, tab, pageIdx, dispW, dispH) {
     overlay.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
-      if (e.target.closest(".placed-sig")) return;
+      if (e.target.closest(".placed-sig") || e.target.closest(".comment-pin")) return;
       const bounds = overlay.getBoundingClientRect();
       const toNorm = (cx, cy) => [
         Math.max(0, Math.min(1, (cx - bounds.left) / bounds.width)),
         Math.max(0, Math.min(1, (cy - bounds.top) / bounds.height)),
       ];
       const [sx, sy] = toNorm(e.clientX, e.clientY);
+
+      // COMMENT tool — places sticky note pin synced with right panel
+      if (state.tool === "comment") {
+        const text = window.prompt("Escribe el texto de la nota:");
+        if (!text || !text.trim()) return;
+        api("POST", "/api/add-comment", {
+          tab_id: tab.id,
+          page_index: pageIdx,
+          norm_x: sx,
+          norm_y: sy,
+          text: text.trim(),
+        })
+          .then((res) => {
+            state.app = res.state;
+            renderCommentsOnPage(overlay, activeTab(), pageIdx);
+            if (state.sidebarTab === "comments") renderSidebar(activeTab());
+            showToast("Nota agregada");
+          })
+          .catch((err) => showToast(err.message));
+        return;
+      }
+
+      // REDACT tool — permanent opaque black redaction removing intersecting native text
+      if (state.tool === "redact") {
+        const preview = document.createElement("div");
+        preview.className = "draw-rect";
+        preview.style.border = "2px dashed #e5484d";
+        preview.style.background = "rgba(0, 0, 0, 0.55)";
+        overlay.appendChild(preview);
+
+        let ex = sx, ey = sy;
+        const onMove = (ev) => {
+          [ex, ey] = toNorm(ev.clientX, ev.clientY);
+          preview.style.left = `${Math.min(sx, ex) * 100}%`;
+          preview.style.top = `${Math.min(sy, ey) * 100}%`;
+          preview.style.width = `${Math.abs(ex - sx) * 100}%`;
+          preview.style.height = `${Math.abs(ey - sy) * 100}%`;
+        };
+        const onUp = async () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          preview.remove();
+          const rect = {
+            left: Math.min(sx, ex),
+            top: Math.min(sy, ey),
+            right: Math.max(sx, ex),
+            bottom: Math.max(sy, ey),
+          };
+          if (rect.right - rect.left < 0.008 || rect.bottom - rect.top < 0.005) return;
+          try {
+            const res = await api("POST", "/api/redact", {
+              tab_id: tab.id,
+              page_index: pageIdx,
+              rect,
+            });
+            state.app = res.state;
+            state.blocksByPage.clear();
+            refreshPageImage(activeTab(), pageIdx);
+            showToast("Área censurada permanentemente (Ctrl+Z para deshacer)");
+          } catch (err) {
+            showToast(err.message);
+          }
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+        return;
+      }
+
+      // MEASURE tool — live calibrated distance & angle on page
+      if (state.tool === "measure") {
+        overlay.querySelectorAll(".measure-svg, .measure-badge").forEach((n) => n.remove());
+        const sz = tab.page_sizes[pageIdx] || { width_pt: 595, height_pt: 842 };
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("class", "draw-svg measure-svg");
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("stroke", "#3b82f6");
+        line.setAttribute("stroke-width", "2");
+        line.setAttribute("stroke-dasharray", "6 4");
+        line.setAttribute("x1", String(sx * dispW));
+        line.setAttribute("y1", String(sy * dispH));
+        line.setAttribute("x2", String(sx * dispW));
+        line.setAttribute("y2", String(sy * dispH));
+        svg.appendChild(line);
+        overlay.appendChild(svg);
+
+        const badge = document.createElement("div");
+        badge.className = "measure-badge";
+        badge.style.left = `${sx * 100}%`;
+        badge.style.top = `${sy * 100}%`;
+        badge.textContent = "0.0 mm";
+        overlay.appendChild(badge);
+
+        const fmt = (distPt, angleDeg) => {
+          let val = distPt;
+          let unit = state.measureUnit;
+          if (unit === "mm") val = (distPt / 72) * 25.4;
+          else if (unit === "cm") val = (distPt / 72) * 2.54;
+          else if (unit === "in") val = distPt / 72;
+          return `${val.toFixed(1)} ${unit}  •  ${angleDeg.toFixed(1)}°`;
+        };
+
+        const onMove = (ev) => {
+          const [ex, ey] = toNorm(ev.clientX, ev.clientY);
+          line.setAttribute("x2", String(ex * dispW));
+          line.setAttribute("y2", String(ey * dispH));
+          const dxPt = (ex - sx) * sz.width_pt;
+          const dyPt = (ey - sy) * sz.height_pt;
+          const distPt = Math.hypot(dxPt, dyPt);
+          const angleDeg = (Math.atan2(-dyPt, dxPt) * 180) / Math.PI;
+          badge.style.left = `${((sx + ex) / 2) * 100}%`;
+          badge.style.top = `${((sy + ey) / 2) * 100}%`;
+          badge.textContent = fmt(distPt, angleDeg);
+        };
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+        return;
+      }
 
       // SIGN tool — places an interactive, resizable & movable signature right on the page!
       if (state.tool === "sign") {
@@ -1797,8 +2440,16 @@
   $("btn-print").onclick = printCurrentNative;
   $("btn-undo").onclick = doUndo;
   $("btn-redo").onclick = doRedo;
+  $("btn-tools-catalog").onclick = toggleToolsCatalog;
+  $("tools-search").oninput = (e) => {
+    state.toolsQuery = e.target.value;
+    renderToolsCatalog();
+  };
   $("btn-sidebar").onclick = () => {
     state.sidebarOpen = !state.sidebarOpen;
+    if (state.sidebarOpen && window.innerWidth < 1080 && state.toolsCatalogOpen) {
+      state.toolsCatalogOpen = false;
+    }
     renderAll();
   };
   $("btn-ruler-toggle").onclick = toggleRuler;
