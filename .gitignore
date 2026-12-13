@@ -1,0 +1,10 @@
+/target
+/dist
+/libs/*.dll
+/libs/*.so
+/libs/*.dylib
+/libs/*.tgz
+/libs/*.zip
+*.pdb
+.DS_Store
+Thumbs.db
