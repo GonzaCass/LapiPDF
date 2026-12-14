@@ -2790,10 +2790,11 @@
     const tab = activeTab();
     if (!tab) return;
     $("modal-export").classList.add("hidden");
-    showToast("Exportando a Word (.docx)...");
+    await bakeAllSignaturesForTab(tab.id);
+    showToast("Abriendo PDF en Microsoft Word...");
     try {
       const res = await api("POST", "/api/export-docx", { tab_id: tab.id });
-      if (res.path) showToast(`Exportado a Word: ${res.path}`);
+      if (res.path) showToast(res.path);
     } catch (err) {
       showToast(err.message);
     }

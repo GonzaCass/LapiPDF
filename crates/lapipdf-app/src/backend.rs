@@ -1141,6 +1141,47 @@ impl BackendState {
         let tab = self
             .tab_by_id(tab_id)
             .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+
+        // Try opening the PDF directly in Microsoft Word (Word's native PDF converter keeps full layout, tables & images)
+        #[cfg(target_os = "windows")]
+        {
+            let pdf_for_word: PathBuf = if let (Some(p), false) = (&tab.path, tab.modified) {
+                p.clone()
+            } else {
+                let dir = std::env::temp_dir().join("LapiPDF-Word");
+                let _ = std::fs::create_dir_all(&dir);
+                let safe_name: String = tab
+                    .title
+                    .chars()
+                    .map(|c| match c {
+                        '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+                        _ => c,
+                    })
+                    .collect();
+                let fname = if safe_name.to_lowercase().ends_with(".pdf") {
+                    safe_name
+                } else {
+                    format!("{safe_name}.pdf")
+                };
+                let temp_pdf = dir.join(fname);
+                tab.doc
+                    .save_to_file(&temp_pdf)
+                    .map_err(|e| e.to_string())?;
+                temp_pdf
+            };
+
+            if launch_microsoft_word_with_pdf(&pdf_for_word) {
+                return Ok(Some(format!(
+                    "Abierto en Microsoft Word ({})",
+                    pdf_for_word
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "PDF".to_string())
+                )));
+            }
+        }
+
+        // Fallback if Microsoft Word is not installed: generate local .docx
         let stem = tab.title.trim_end_matches(".pdf");
         let Some(dest) = rfd::FileDialog::new()
             .set_file_name(&format!("{stem}.docx"))
@@ -1233,6 +1274,42 @@ impl BackendState {
         self.config.push_recent(dest_path.clone());
         Ok(Some(dest_path.display().to_string()))
     }
+}
+
+#[cfg(target_os = "windows")]
+fn launch_microsoft_word_with_pdf(pdf_path: &Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let candidates = [
+        r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE",
+        r"C:\Program Files (x86)\Microsoft Office\root\Office16\WINWORD.EXE",
+        r"C:\Program Files\Microsoft Office\Office16\WINWORD.EXE",
+        r"C:\Program Files (x86)\Microsoft Office\Office16\WINWORD.EXE",
+        r"C:\Program Files\Microsoft Office\root\Office15\WINWORD.EXE",
+        r"C:\Program Files (x86)\Microsoft Office\Office15\WINWORD.EXE",
+    ];
+
+    for exe in candidates {
+        if Path::new(exe).exists() && Command::new(exe).arg(pdf_path).spawn().is_ok() {
+            return true;
+        }
+    }
+
+    // Fallback via Windows App Paths resolution (HKLM\...\App Paths\Winword.exe)
+    let path_escaped = pdf_path.display().to_string().replace('\'', "''");
+    Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &format!("Start-Process -FilePath 'winword.exe' -ArgumentList ('\"' + '{path_escaped}' + '\"')"),
+        ])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 fn encode_rgba_to_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {

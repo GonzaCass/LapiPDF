@@ -36,8 +36,8 @@
 
 Get the latest stable build from [GitHub Releases](https://github.com/GonzaCass/LapiPDF/releases/latest):
 
-- **Windows Installer**: `LapiPDF-Setup-0.7.2.exe`
-- **Portable Windows ZIP**: `LapiPDF-0.7.2-Portable.zip`
+- **Windows Installer**: `LapiPDF-Setup-0.7.3.exe`
+- **Portable Windows ZIP**: `LapiPDF-0.7.3-Portable.zip`
 
 ## Architecture
 
