@@ -15,7 +15,7 @@ use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    window::{Icon, WindowBuilder},
+    window::{Icon, ResizeDirection, WindowBuilder},
 };
 use wry::{
     http::{Response, StatusCode},
@@ -28,10 +28,13 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const INDEX_HTML: &str = include_str!("../assets/ui/index.html");
 const STYLE_CSS: &str = include_str!("../assets/ui/style.css");
 const APP_JS: &str = include_str!("../assets/ui/app.js");
+const KIT_CSS: &str = include_str!("../assets/ui/lapi-kit.css");
+const CHROME_JS: &str = include_str!("../assets/ui/window-chrome.js");
 
 enum UserEvent {
     FilesDropped(Vec<PathBuf>),
     SetTitle(String),
+    Window(String),
 }
 
 struct WorkerReq {
@@ -1067,7 +1070,13 @@ fn main() {
         .with_title("LapiPDF — Lector y Editor PDF Open Source")
         .with_inner_size(LogicalSize::new(1360.0, 860.0))
         .with_min_inner_size(LogicalSize::new(860.0, 560.0))
+        .with_decorations(false)
         .with_visible(false);
+    #[cfg(target_os = "windows")]
+    {
+        use tao::platform::windows::WindowBuilderExtWindows;
+        win_builder = win_builder.with_undecorated_shadow(true);
+    }
 
     if let Some(icon) = load_window_icon() {
         win_builder = win_builder.with_window_icon(Some(icon));
@@ -1076,6 +1085,11 @@ fn main() {
     let window = win_builder
         .build(&event_loop)
         .expect("No se pudo crear la ventana de LapiPDF");
+    #[cfg(target_os = "windows")]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        set_round_corners(window.hwnd() as isize);
+    }
 
     // Dedicated single-threaded PDFium worker (guarantees PDFium thread safety and never blocks UI!)
     let (tx, rx) = mpsc::channel::<WorkerReq>();
@@ -1096,6 +1110,7 @@ fn main() {
     });
 
     let drop_proxy = proxy.clone();
+    let win_proxy = proxy.clone();
     let tx_proto = tx.clone();
 
     let webview_data_dir = dirs::data_local_dir().map(|d| d.join("LapiPDF").join("WebView2_v2"));
@@ -1134,6 +1149,8 @@ fn main() {
                         Some(("application/javascript; charset=utf-8", APP_JS.as_bytes().to_vec()))
                     }
                     "/icon.png" => Some(("image/png", APP_ICON_PNG.to_vec())),
+                    "/lapi-kit.css" => Some(("text/css; charset=utf-8", KIT_CSS.as_bytes().to_vec())),
+                    "/window-chrome.js" => Some(("application/javascript; charset=utf-8", CHROME_JS.as_bytes().to_vec())),
                     _ => None,
                 };
                 if let Some((ct, bytes)) = static_resp {
@@ -1156,6 +1173,11 @@ fn main() {
             };
 
             let _ = tx_proto.send(worker_req);
+        })
+        .with_ipc_handler(move |req| {
+            if let Some(cmd) = req.body().strip_prefix("win:") {
+                let _ = win_proxy.send_event(UserEvent::Window(cmd.to_string()));
+            }
         })
         .with_drag_drop_handler(move |ev| {
             if let DragDropEvent::Drop { paths, .. } = ev {
@@ -1194,6 +1216,28 @@ fn main() {
                 *control_flow = ControlFlow::Exit;
                 std::process::exit(0);
             }
+            Event::UserEvent(UserEvent::Window(cmd)) => {
+                let dir = |d| { let _ = window.drag_resize_window(d); };
+                match cmd.as_str() {
+                    "drag" => { let _ = window.drag_window(); }
+                    "min" => window.set_minimized(true),
+                    "max" => window.set_maximized(!window.is_maximized()),
+                    "close" => { *control_flow = ControlFlow::Exit; std::process::exit(0); }
+                    "n" => dir(ResizeDirection::North),
+                    "s" => dir(ResizeDirection::South),
+                    "e" => dir(ResizeDirection::East),
+                    "w" => dir(ResizeDirection::West),
+                    "ne" => dir(ResizeDirection::NorthEast),
+                    "nw" => dir(ResizeDirection::NorthWest),
+                    "se" => dir(ResizeDirection::SouthEast),
+                    "sw" => dir(ResizeDirection::SouthWest),
+                    _ => {}
+                }
+            }
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
+                let js = format!("window.__lapiWin && window.__lapiWin({});", window.is_maximized());
+                let _ = webview.evaluate_script(&js);
+            }
             Event::UserEvent(UserEvent::SetTitle(title)) => {
                 window.set_title(&title);
             }
@@ -1209,4 +1253,14 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(target_os = "windows")]
+fn set_round_corners(hwnd: isize) {
+    use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+    // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2 (Windows 11)
+    let val: i32 = 2;
+    unsafe {
+        DwmSetWindowAttribute(hwnd as _, 33, &val as *const i32 as *const _, std::mem::size_of::<i32>() as u32);
+    }
 }

@@ -1690,7 +1690,7 @@ dependencies = [
 
 [[package]]
 name = "lapipdf-app"
-version = "0.7.3"
+version = "0.8.0"
 dependencies = [
  "dirs",
  "env_logger",
@@ -1702,13 +1702,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tao",
+ "windows-sys 0.59.0",
  "winresource",
  "wry",
 ]
 
 [[package]]
 name = "lapipdf-core"
-version = "0.7.3"
+version = "0.8.0"
 dependencies = [
  "image",
  "log",
