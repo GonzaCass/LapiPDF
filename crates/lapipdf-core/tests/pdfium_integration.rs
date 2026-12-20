@@ -58,7 +58,7 @@ fn pdfium_edits_saves_and_ocrs_sample_pdf() {
     assert!(!ocr.lines.is_empty());
 
     // Test adding text + highlight + saving to disk and reopening
-    doc.add_text(0, 0.1, 0.85, "Texto editado en LapiPDF", 14.0, [20, 40, 180, 255])
+    doc.add_text(0, 0.1, 0.85, "Texto editado en LapiPDF", 14.0, [20, 40, 180, 255], &Default::default())
         .expect("add_text should succeed");
     doc.add_highlight(
         0,

@@ -165,6 +165,8 @@ struct EditTextReq {
     text: String,
     font_size_pt: f32,
     color_rgba: [u8; 4],
+    #[serde(default)]
+    style: lapipdf_core::TextStyle,
 }
 
 #[derive(Deserialize)]
@@ -178,6 +180,8 @@ struct MoveTextReq {
     text: String,
     font_size_pt: f32,
     color_rgba: [u8; 4],
+    #[serde(default)]
+    style: lapipdf_core::TextStyle,
 }
 
 #[derive(Deserialize)]
@@ -189,6 +193,8 @@ struct AddTextReq {
     text: String,
     font_size_pt: f32,
     color_rgba: [u8; 4],
+    #[serde(default)]
+    style: lapipdf_core::TextStyle,
 }
 
 #[derive(Deserialize)]
@@ -468,6 +474,7 @@ fn handle_worker_req(
                 &p.text,
                 p.font_size_pt,
                 p.color_rgba,
+                &p.style,
             ) {
                 Ok(rev) => {
                     update_window_title(state, proxy);
@@ -498,6 +505,7 @@ fn handle_worker_req(
                 &p.text,
                 p.font_size_pt,
                 p.color_rgba,
+                &p.style,
             ) {
                 Ok(rev) => {
                     update_window_title(state, proxy);
@@ -526,6 +534,7 @@ fn handle_worker_req(
                 &p.text,
                 p.font_size_pt,
                 p.color_rgba,
+                &p.style,
             ) {
                 Ok(rev) => {
                     update_window_title(state, proxy);

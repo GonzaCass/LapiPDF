@@ -3,6 +3,8 @@
 
   const state = {
     app: null,
+    // Estilo del último texto editado: el texto nuevo sigue con esa misma fuente, tamaño y color.
+    lastTextStyle: null,
     themePref: "system",
     tool: "select", // select | hand | draw | line | rect | highlight | stamp | sign | edit | comment | redact | measure
     toolsCatalogOpen: true,
@@ -2025,9 +2027,28 @@
   }
 
   function cssFontFamily(block) {
-    if (block.is_mono) return '"Consolas", "Courier New", monospace';
-    if (block.is_serif) return '"Georgia", "Times New Roman", serif';
-    return 'Helvetica, Arial, "Segoe UI", sans-serif';
+    // Primero la fuente real del PDF (si está instalada la usa el navegador), después una genérica parecida.
+    const real = block.font_family ? `"${block.font_family.replace(/"/g, "")}", ` : "";
+    if (block.is_mono) return `${real}"Consolas", "Courier New", monospace`;
+    if (block.is_serif) return `${real}"Georgia", "Times New Roman", serif`;
+    return `${real}Helvetica, Arial, "Segoe UI", sans-serif`;
+  }
+
+  function textStyleOf(block) {
+    return {
+      font_name: block.font_name || "",
+      is_bold: !!block.is_bold,
+      is_italic: !!block.is_italic,
+      is_serif: !!block.is_serif,
+      is_mono: !!block.is_mono,
+    };
+  }
+
+  function fontLabel(block) {
+    const name = block.font_family || (block.is_mono ? "Monoespaciada" : block.is_serif ? "Serif" : "Sans");
+    const extras = [block.is_bold ? "negrita" : "", block.is_italic ? "cursiva" : ""].filter(Boolean).join(", ");
+    const size = Math.round(block.font_size_pt * 10) / 10;
+    return `${name}${extras ? " " + extras : ""} · ${size} pt`;
   }
 
   function renderEditBoxesOnPage(wrap, tab, pageIdx, blocks) {
@@ -2063,6 +2084,13 @@
     const grip = document.createElement("div");
     grip.className = "edit-box-grip";
     grip.innerHTML = `<span>⋮⋮ Mover</span>`;
+    if (block.is_native) {
+      const fontChip = document.createElement("span");
+      fontChip.className = "edit-box-font";
+      fontChip.textContent = fontLabel(block);
+      fontChip.title = block.font_name ? `Fuente del PDF: ${block.font_name}` : "";
+      grip.appendChild(fontChip);
+    }
     const delBtn = document.createElement("button");
     delBtn.className = "edit-box-delete";
     delBtn.textContent = "×";
@@ -2085,6 +2113,16 @@
 
     box.append(grip, input);
     input.focus();
+    state.lastTextStyle = {
+      style: textStyleOf(block),
+      font_family: block.font_family,
+      font_size_pt: block.font_size_pt,
+      color_rgba: block.color_rgba,
+      is_bold: block.is_bold,
+      is_italic: block.is_italic,
+      is_serif: block.is_serif,
+      is_mono: block.is_mono,
+    };
 
     const range = document.createRange();
     range.selectNodeContents(input);
@@ -2129,6 +2167,7 @@
             text: input.textContent,
             font_size_pt: block.font_size_pt,
             color_rgba: block.color_rgba,
+            style: textStyleOf(block),
           });
           state.app = res.state;
           const t = activeTab();
@@ -2160,6 +2199,7 @@
           text: newText,
           font_size_pt: block.font_size_pt,
           color_rgba: block.color_rgba,
+          style: textStyleOf(block),
         });
         state.app = res.state;
         const t = activeTab();
@@ -2208,9 +2248,14 @@
     const input = document.createElement("div");
     input.className = "edit-box-input";
     input.contentEditable = "true";
-    input.style.fontFamily = 'Helvetica, Arial, "Segoe UI", sans-serif';
-    input.style.fontSize = `${Math.round(13 * (96 / 72) * state.zoom)}px`;
-    input.style.color = "#14161c";
+    const last = state.lastTextStyle;
+    const newSizePt = last ? last.font_size_pt : 13.0;
+    const newColor = last ? last.color_rgba : [20, 22, 28, 255];
+    input.style.fontFamily = last ? cssFontFamily(last) : 'Helvetica, Arial, "Segoe UI", sans-serif';
+    input.style.fontWeight = last && last.is_bold ? "700" : "400";
+    input.style.fontStyle = last && last.is_italic ? "italic" : "normal";
+    input.style.fontSize = `${Math.round(newSizePt * (96 / 72) * state.zoom)}px`;
+    input.style.color = `rgb(${newColor[0]},${newColor[1]},${newColor[2]})`;
     box.appendChild(input);
     overlay.appendChild(box);
     input.focus();
@@ -2230,8 +2275,9 @@
           norm_x: nx,
           norm_y: ny,
           text: txt,
-          font_size_pt: 13.0,
-          color_rgba: [20, 22, 28, 255],
+          font_size_pt: newSizePt,
+          color_rgba: newColor,
+          style: last ? last.style : undefined,
         });
         state.app = res.state;
         const t = activeTab();

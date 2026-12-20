@@ -6,8 +6,20 @@ use pdfium_render::prelude::*;
 use crate::engine::{
     AttachmentInfo, CharBox, DocumentMetadata, EditableTextBlock, NormalizedRect, OutlineItem,
     PageRotation, PageSize, PdfDocument, PdfEngine, PdfError, RenderOptions, RenderedPage,
-    SearchMatch, SearchOptions,
+    SearchMatch, SearchOptions, TextStyle,
 };
+use crate::fonts;
+
+/// Nombre de la fuente. La DLL de PDFium incluida puede no tener FPDFFont_GetBaseFontName
+/// (devuelve vacío); en ese caso se usa el nombre de familia.
+fn font_name_of(font: &PdfFont) -> String {
+    let name = font.name();
+    if name.trim().is_empty() {
+        font.family()
+    } else {
+        name
+    }
+}
 
 thread_local! {
     static PDFIUM_INSTANCE: OnceCell<Result<&'static Pdfium, String>> = const { OnceCell::new() };
@@ -104,6 +116,7 @@ impl PdfEngine for PdfiumEngine {
             .map_err(|e| map_open_error(e, password.is_some()))?;
 
         Ok(Box::new(PdfiumDocument {
+            font_cache: Default::default(),
             doc,
             file_size_bytes,
         }))
@@ -123,6 +136,7 @@ impl PdfEngine for PdfiumEngine {
             .map_err(|e| map_open_error(e, password.is_some()))?;
 
         Ok(Box::new(PdfiumDocument {
+            font_cache: Default::default(),
             doc,
             file_size_bytes,
         }))
@@ -140,6 +154,7 @@ impl PdfEngine for PdfiumEngine {
             ))
             .map_err(|e| PdfError::EditFailed(e.to_string()))?;
         Ok(Box::new(PdfiumDocument {
+            font_cache: Default::default(),
             doc,
             file_size_bytes: None,
         }))
@@ -200,6 +215,7 @@ impl PdfEngine for PdfiumEngine {
         }
 
         Ok(Box::new(PdfiumDocument {
+            font_cache: Default::default(),
             doc,
             file_size_bytes: None,
         }))
@@ -209,9 +225,48 @@ impl PdfEngine for PdfiumEngine {
 pub struct PdfiumDocument {
     doc: pdfium_render::prelude::PdfDocument<'static>,
     file_size_bytes: Option<u64>,
+    /// Fuentes ya cargadas en este documento, para no embeber la misma dos veces.
+    font_cache: std::collections::HashMap<String, PdfFontToken>,
 }
 
 impl PdfiumDocument {
+    /// Devuelve la fuente con la que escribir según el estilo: la misma fuente instalada en
+    /// Windows si existe (se embebe completa, así no faltan letras), o la estándar más parecida.
+    fn resolve_font(&mut self, style: &TextStyle) -> PdfFontToken {
+        let (family, name_bold, name_italic) = fonts::font_key(&style.font_name);
+        let bold = style.is_bold || name_bold;
+        let italic = style.is_italic || name_italic;
+        let key = format!("{family}|{bold}|{italic}|{}|{}", style.is_serif, style.is_mono);
+        if let Some(token) = self.font_cache.get(&key) {
+            return *token;
+        }
+        let system = if family.is_empty() || style.font_name == "OCR" {
+            None
+        } else {
+            fonts::find_system_font(&style.font_name, bold, italic)
+                .and_then(|path| self.doc.fonts_mut().load_true_type_from_file(&path, true).ok())
+        };
+        let token = system.unwrap_or_else(|| {
+            let f = self.doc.fonts_mut();
+            match (style.is_mono, style.is_serif, bold, italic) {
+                (true, _, true, true) => f.courier_bold_oblique(),
+                (true, _, true, false) => f.courier_bold(),
+                (true, _, false, true) => f.courier_oblique(),
+                (true, _, false, false) => f.courier(),
+                (false, true, true, true) => f.times_bold_italic(),
+                (false, true, true, false) => f.times_bold(),
+                (false, true, false, true) => f.times_italic(),
+                (false, true, false, false) => f.times_roman(),
+                (false, false, true, true) => f.helvetica_bold_oblique(),
+                (false, false, true, false) => f.helvetica_bold(),
+                (false, false, false, true) => f.helvetica_oblique(),
+                (false, false, false, false) => f.helvetica(),
+            }
+        });
+        self.font_cache.insert(key, token);
+        token
+    }
+
     fn to_pdfium_rotation(rotation: PageRotation) -> PdfPageRenderRotation {
         match rotation {
             PageRotation::Deg0 => PdfPageRenderRotation::None,
@@ -498,7 +553,7 @@ impl PdfDocument for PdfiumDocument {
                     continue;
                 }
                 let font = text_obj.font();
-                let font_name = font.name();
+                let font_name = font_name_of(&font);
                 let font_size_pt = text_obj.scaled_font_size().value.clamp(6.0, 96.0);
                 let is_bold = font.is_bold_reenforced()
                     || font_name.to_lowercase().contains("bold")
@@ -508,8 +563,11 @@ impl PdfDocument for PdfiumDocument {
                     || font_name.to_lowercase().contains("oblique");
                 let is_serif = font.is_serif()
                     || font_name.to_lowercase().contains("times")
-                    || font_name.to_lowercase().contains("serif")
-                    || font_name.to_lowercase().contains("georgia");
+                    || (font_name.to_lowercase().contains("serif")
+                        && !font_name.to_lowercase().contains("sans"))
+                    || font_name.to_lowercase().contains("georgia")
+                    || font_name.to_lowercase().contains("garamond")
+                    || font_name.to_lowercase().contains("cambria");
                 let is_mono = font.is_fixed_pitch()
                     || font_name.to_lowercase().contains("courier")
                     || font_name.to_lowercase().contains("mono");
@@ -526,7 +584,8 @@ impl PdfDocument for PdfiumDocument {
                     is_native: true,
                     text,
                     rect,
-                    font_name,
+                    font_family: fonts::css_family(&font_name),
+                    font_name: fonts::strip_subset_prefix(&font_name).to_string(),
                     font_size_pt,
                     is_bold,
                     is_italic,
@@ -567,6 +626,7 @@ impl PdfDocument for PdfiumDocument {
                         text: line.text,
                         rect: line.rect,
                         font_name: "OCR".to_string(),
+                        font_family: String::new(),
                         font_size_pt: est_pt,
                         is_bold: false,
                         is_italic: false,
@@ -595,9 +655,92 @@ impl PdfDocument for PdfiumDocument {
             .map_err(|_| PdfError::InvalidPage(page_index))?;
 
         if new_text.trim().is_empty() {
-            page.objects_mut()
+            let removed = page
+                .objects_mut()
                 .remove_object_at_index(object_index)
                 .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            // Soltar el objeto quitado hace que pdfium-render llame a FPDFPageObj_Destroy, y con la
+            // DLL incluida eso cierra el programa. Se deja sin liberar (son unos pocos bytes).
+            std::mem::forget(removed);
+            page.regenerate_content()
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            return Ok(());
+        }
+
+        // Las fuentes embebidas como subconjunto solo traen las letras que ya usaba el documento:
+        // si el texto nuevo tiene otras, se verían en blanco. En ese caso se recrea el objeto con
+        // la misma fuente instalada en el sistema (o la estándar más parecida), mismo tamaño,
+        // color, modo de dibujo y posición.
+        let rebuild = {
+            let obj = page
+                .objects()
+                .get(object_index)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            let text_obj = obj.as_text_object().ok_or_else(|| {
+                PdfError::EditFailed("El objeto seleccionado no es texto.".to_string())
+            })?;
+            let font = text_obj.font();
+            let font_name = font_name_of(&font);
+            let subset = fonts::is_subset_name(&font_name) && font.is_embedded().unwrap_or(false);
+            let missing_glyphs = subset && {
+                let mut available = std::collections::HashSet::new();
+                for other in page.objects().iter() {
+                    if let Some(t) = other.as_text_object() {
+                        if font_name_of(&t.font()) == font_name {
+                            available.extend(t.text().chars());
+                        }
+                    }
+                }
+                new_text.chars().any(|c| !c.is_whitespace() && !available.contains(&c))
+            };
+            if missing_glyphs {
+                let lower = font_name.to_lowercase();
+                Some((
+                    TextStyle {
+                        font_name: font_name.clone(),
+                        is_bold: font.is_bold_reenforced()
+                            || matches!(font.weight(), Ok(PdfFontWeight::Weight700Bold)),
+                        is_italic: font.is_italic(),
+                        is_serif: font.is_serif() || lower.contains("times") || lower.contains("georgia"),
+                        is_mono: font.is_fixed_pitch() || lower.contains("courier"),
+                    },
+                    text_obj.matrix().map_err(|e| PdfError::EditFailed(e.to_string()))?,
+                    text_obj.unscaled_font_size(),
+                    text_obj.fill_color().ok(),
+                    text_obj.render_mode(),
+                ))
+            } else {
+                None
+            }
+        };
+
+        if let Some((style, matrix, size, fill, mode)) = rebuild {
+            drop(page);
+            let token = self.resolve_font(&style);
+            let mut page = self
+                .doc
+                .pages()
+                .get(idx)
+                .map_err(|_| PdfError::InvalidPage(page_index))?;
+            let mut new_obj = PdfPageTextObject::new(&self.doc, new_text, token, size)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            if let Some(color) = fill {
+                new_obj
+                    .set_fill_color(color)
+                    .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            }
+            let _ = new_obj.set_render_mode(mode);
+            new_obj
+                .reset_matrix(matrix)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            page.objects_mut()
+                .add_text_object(new_obj)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            let removed = page
+                .objects_mut()
+                .remove_object_at_index(object_index)
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+            std::mem::forget(removed);
             page.regenerate_content()
                 .map_err(|e| PdfError::EditFailed(e.to_string()))?;
             return Ok(());
@@ -665,9 +808,10 @@ impl PdfDocument for PdfiumDocument {
         text: &str,
         font_size_pt: f32,
         color_rgba: [u8; 4],
+        style: &TextStyle,
     ) -> Result<(), PdfError> {
         let idx = u16::try_from(page_index).map_err(|_| PdfError::InvalidPage(page_index))?;
-        let font = self.doc.fonts_mut().helvetica();
+        let font = self.resolve_font(style);
         let mut page = self
             .doc
             .pages()
@@ -723,9 +867,10 @@ impl PdfDocument for PdfiumDocument {
         font_size_pt: f32,
         text_color_rgba: [u8; 4],
         bg_color_rgba: [u8; 4],
+        style: &TextStyle,
     ) -> Result<(), PdfError> {
         let idx = u16::try_from(page_index).map_err(|_| PdfError::InvalidPage(page_index))?;
-        let font = self.doc.fonts_mut().helvetica();
+        let font = self.resolve_font(style);
         let mut page = self
             .doc
             .pages()
@@ -1262,7 +1407,9 @@ impl PdfDocument for PdfiumDocument {
             }
         }
         for obj_idx in to_remove.into_iter().rev() {
-            let _ = page.objects_mut().remove_object_at_index(obj_idx);
+            if let Ok(removed) = page.objects_mut().remove_object_at_index(obj_idx) {
+                std::mem::forget(removed);
+            }
         }
 
         // 2. Paint a solid opaque black redaction bar over the censored region

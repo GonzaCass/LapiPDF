@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use lapipdf_core::{
     sample_pdf::generate_sample_pdf, AttachmentInfo, DocumentMetadata, EditableTextBlock,
     NormalizedRect, OutlineItem, PageRotation, PageSize, PdfDocument, PdfEngine, PdfError,
-    PdfiumEngine, RenderOptions, SearchMatch, SearchOptions,
+    PdfiumEngine, RenderOptions, SearchMatch, SearchOptions, TextStyle,
 };
 use serde::{Deserialize, Serialize};
 
@@ -446,6 +446,7 @@ impl BackendState {
         new_text: &str,
         font_size_pt: f32,
         color_rgba: [u8; 4],
+        style: &TextStyle,
     ) -> Result<u64, String> {
         let tab = self
             .tab_by_id_mut(tab_id)
@@ -469,6 +470,7 @@ impl BackendState {
                     font_size_pt,
                     color_rgba,
                     [255, 255, 255, 255],
+                    style,
                 )
                 .map_err(|e| e.to_string())?;
         }
@@ -489,6 +491,7 @@ impl BackendState {
         text: &str,
         font_size_pt: f32,
         color_rgba: [u8; 4],
+        style: &TextStyle,
     ) -> Result<u64, String> {
         let tab = self
             .tab_by_id_mut(tab_id)
@@ -508,13 +511,14 @@ impl BackendState {
                     font_size_pt,
                     color_rgba,
                     [255, 255, 255, 255],
+                    style,
                 )
                 .map_err(|e| e.to_string())?;
             let new_x = (old_rect.left + dx_norm).clamp(0.0, 0.96);
             let new_y = (old_rect.top + dy_norm).clamp(0.0, 0.96);
             if !text.trim().is_empty() {
                 tab.doc
-                    .add_text(page_idx, new_x, new_y, text, font_size_pt, color_rgba)
+                    .add_text(page_idx, new_x, new_y, text, font_size_pt, color_rgba, style)
                     .map_err(|e| e.to_string())?;
             }
         }
@@ -533,13 +537,14 @@ impl BackendState {
         text: &str,
         font_size_pt: f32,
         color_rgba: [u8; 4],
+        style: &TextStyle,
     ) -> Result<u64, String> {
         let tab = self
             .tab_by_id_mut(tab_id)
             .ok_or_else(|| "Pestaña no encontrada".to_string())?;
         tab.push_undo_snapshot();
         tab.doc
-            .add_text(page_idx, norm_x, norm_y, text, font_size_pt, color_rgba)
+            .add_text(page_idx, norm_x, norm_y, text, font_size_pt, color_rgba, style)
             .map_err(|e| e.to_string())?;
         tab.modified = true;
         tab.revision += 1;
@@ -660,6 +665,7 @@ impl BackendState {
                 label,
                 14.0,
                 color_rgba,
+                &TextStyle::default(),
             )
             .map_err(|e| e.to_string())?;
         tab.modified = true;

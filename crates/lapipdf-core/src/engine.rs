@@ -231,12 +231,31 @@ pub struct EditableTextBlock {
     pub text: String,
     pub rect: NormalizedRect,
     pub font_name: String,
+    /// Familia legible para mostrar y para CSS (por ejemplo «Times New Roman»).
+    #[serde(default)]
+    pub font_family: String,
     pub font_size_pt: f32,
     pub is_bold: bool,
     pub is_italic: bool,
     pub is_serif: bool,
     pub is_mono: bool,
     pub color_rgba: [u8; 4],
+}
+
+/// Estilo tipográfico con el que escribir texto nuevo o reemplazado. Se intenta usar la misma
+/// fuente instalada en el sistema; si no está, una de las 14 estándar con el mismo aspecto.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TextStyle {
+    #[serde(default)]
+    pub font_name: String,
+    #[serde(default)]
+    pub is_bold: bool,
+    #[serde(default)]
+    pub is_italic: bool,
+    #[serde(default)]
+    pub is_serif: bool,
+    #[serde(default)]
+    pub is_mono: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -315,6 +334,7 @@ pub trait PdfDocument {
         text: &str,
         font_size_pt: f32,
         color_rgba: [u8; 4],
+        style: &TextStyle,
     ) -> Result<(), PdfError>;
 
     /// Cover a region with a background rectangle (whiteout) and place replacement text over it.
@@ -326,6 +346,7 @@ pub trait PdfDocument {
         font_size_pt: f32,
         text_color_rgba: [u8; 4],
         bg_color_rgba: [u8; 4],
+        style: &TextStyle,
     ) -> Result<(), PdfError>;
 
     /// Add a translucent highlight rectangle to the page.
