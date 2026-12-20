@@ -807,6 +807,9 @@ html[data-theme="sepia"] .page-img { filter: sepia(0.24) brightness(0.97); }
 }
 .edit-box:hover { border: 1px solid var(--accent); }
 .edit-box.selected {
+  /* Tapa por completo el texto original mientras se edita, aunque el nuevo sea más largo o alto. */
+  width: auto !important;
+  height: auto !important;
   border: 1.5px solid var(--accent);
   background: #ffffff;
   z-index: 30;

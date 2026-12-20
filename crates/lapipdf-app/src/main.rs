@@ -167,6 +167,8 @@ struct EditTextReq {
     color_rgba: [u8; 4],
     #[serde(default)]
     style: lapipdf_core::TextStyle,
+    #[serde(default)]
+    group_indices: Vec<usize>,
 }
 
 #[derive(Deserialize)]
@@ -182,6 +184,8 @@ struct MoveTextReq {
     color_rgba: [u8; 4],
     #[serde(default)]
     style: lapipdf_core::TextStyle,
+    #[serde(default)]
+    group_indices: Vec<usize>,
 }
 
 #[derive(Deserialize)]
@@ -475,6 +479,7 @@ fn handle_worker_req(
                 p.font_size_pt,
                 p.color_rgba,
                 &p.style,
+                &p.group_indices,
             ) {
                 Ok(rev) => {
                     update_window_title(state, proxy);
@@ -506,6 +511,7 @@ fn handle_worker_req(
                 p.font_size_pt,
                 p.color_rgba,
                 &p.style,
+                &p.group_indices,
             ) {
                 Ok(rev) => {
                     update_window_title(state, proxy);

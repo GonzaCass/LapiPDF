@@ -10,6 +10,91 @@ use crate::engine::{
 };
 use crate::fonts;
 
+/// Une en líneas los objetos de texto sueltos (una letra o palabra por objeto, como exportan
+/// Chrome y Edge) que comparten fuente, tamaño, color y renglón, para editarlos como una sola línea.
+fn group_native_lines(blocks: Vec<EditableTextBlock>, page_w: f32) -> Vec<EditableTextBlock> {
+    use std::cmp::Ordering;
+    // 1) Renglones: objetos con la misma fuente, tamaño y color que se superponen en vertical
+    //    (las letras altas y bajas de una palabra tienen cajas distintas pero comparten renglón).
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    let mut idxs: Vec<usize> = (0..blocks.len()).collect();
+    idxs.sort_by(|&a, &b| blocks[a].rect.bottom.partial_cmp(&blocks[b].rect.bottom).unwrap_or(Ordering::Equal));
+    for i in idxs {
+        let b = &blocks[i];
+        let row = rows.iter_mut().find(|row| {
+            let r = &blocks[row[0]];
+            let overlap = b.rect.bottom.min(r.rect.bottom) - b.rect.top.max(r.rect.top);
+            let min_h = (b.rect.bottom - b.rect.top).min(r.rect.bottom - r.rect.top).max(1e-6);
+            overlap / min_h > 0.5
+                && r.font_name == b.font_name
+                && (r.font_size_pt - b.font_size_pt).abs() < 0.6
+                && r.color_rgba == b.color_rgba
+        });
+        match row {
+            Some(row) => row.push(i),
+            None => rows.push(vec![i]),
+        }
+    }
+    // 2) Dentro de cada renglón, de izquierda a derecha, cortando donde hay un hueco grande.
+    let mut lines: Vec<Vec<usize>> = Vec::new();
+    for mut row in rows {
+        row.sort_by(|&a, &b| blocks[a].rect.left.partial_cmp(&blocks[b].rect.left).unwrap_or(Ordering::Equal));
+        let mut current: Vec<usize> = Vec::new();
+        for i in row {
+            if let Some(&last) = current.last() {
+                let (l, b) = (&blocks[last], &blocks[i]);
+                let em = b.font_size_pt.max(l.font_size_pt) / page_w.max(1.0);
+                if b.rect.left - l.rect.right > em * 1.5 {
+                    lines.push(std::mem::take(&mut current));
+                }
+            }
+            current.push(i);
+        }
+        if !current.is_empty() {
+            lines.push(current);
+        }
+    }
+    let mut out = Vec::with_capacity(lines.len());
+    for line in lines {
+        if line.len() == 1 {
+            out.push(blocks[line[0]].clone());
+            continue;
+        }
+        let first = &blocks[line[0]];
+        let mut text = String::new();
+        let mut rect = first.rect;
+        let mut indices = Vec::with_capacity(line.len());
+        for (k, &i) in line.iter().enumerate() {
+            let b = &blocks[i];
+            if k > 0 {
+                let prev = &blocks[line[k - 1]];
+                let em = b.font_size_pt / page_w.max(1.0);
+                let gap = b.rect.left - prev.rect.right;
+                if gap > em * 0.2 && !text.ends_with(char::is_whitespace) && !b.text.starts_with(char::is_whitespace) {
+                    text.push(' ');
+                }
+            }
+            text.push_str(&b.text);
+            rect.left = rect.left.min(b.rect.left);
+            rect.top = rect.top.min(b.rect.top);
+            rect.right = rect.right.max(b.rect.right);
+            rect.bottom = rect.bottom.max(b.rect.bottom);
+            if let Some(o) = b.object_index {
+                indices.push(o);
+            }
+        }
+        out.push(EditableTextBlock {
+            id: format!("{}_g{}", first.id, line.len()),
+            object_index: first.object_index,
+            text: text.trim_end().to_string(),
+            rect,
+            group_indices: indices,
+            ..first.clone()
+        });
+    }
+    out
+}
+
 /// Nombre de la fuente. La DLL de PDFium incluida puede no tener FPDFFont_GetBaseFontName
 /// (devuelve vacío); en ese caso se usa el nombre de familia.
 fn font_name_of(font: &PdfFont) -> String {
@@ -592,9 +677,12 @@ impl PdfDocument for PdfiumDocument {
                     is_serif,
                     is_mono,
                     color_rgba,
+                    group_indices: Vec::new(),
                 });
             }
         }
+
+        let mut blocks = group_native_lines(blocks, page_w);
 
         // Also detect text inside Form XObjects or scanned regions not covered by top-level native text objects!
         if let Ok(ocr) = self.ocr_page(page_index) {
@@ -633,6 +721,7 @@ impl PdfDocument for PdfiumDocument {
                         is_serif: false,
                         is_mono: false,
                         color_rgba: [20, 22, 28, 255],
+                        group_indices: Vec::new(),
                     });
                 }
             }
@@ -760,6 +849,52 @@ impl PdfDocument for PdfiumDocument {
 
         page.regenerate_content()
             .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        Ok(())
+    }
+
+    fn edit_native_text_group(
+        &mut self,
+        page_index: usize,
+        object_indices: &[usize],
+        new_text: &str,
+    ) -> Result<(), PdfError> {
+        let Some((&anchor, rest)) = object_indices.split_first() else {
+            return Err(PdfError::EditFailed("Línea vacía.".to_string()));
+        };
+        let idx = u16::try_from(page_index).map_err(|_| PdfError::InvalidPage(page_index))?;
+        let mut others: Vec<usize> = rest.iter().copied().filter(|&i| i != anchor).collect();
+        others.sort_unstable_by(|a, b| b.cmp(a));
+        others.dedup();
+        {
+            let mut page = self
+                .doc
+                .pages()
+                .get(idx)
+                .map_err(|_| PdfError::InvalidPage(page_index))?;
+            for &i in &others {
+                let removed = page
+                    .objects_mut()
+                    .remove_object_at_index(i)
+                    .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+                std::mem::forget(removed);
+            }
+            page.regenerate_content()
+                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        }
+        let shifted = anchor - others.iter().filter(|&&i| i < anchor).count();
+        self.edit_native_text_object(page_index, shifted, new_text)
+    }
+
+    fn move_native_text_group(
+        &mut self,
+        page_index: usize,
+        object_indices: &[usize],
+        dx_norm: f32,
+        dy_norm: f32,
+    ) -> Result<(), PdfError> {
+        for &i in object_indices {
+            self.move_native_text_object(page_index, i, dx_norm, dy_norm)?;
+        }
         Ok(())
     }
 

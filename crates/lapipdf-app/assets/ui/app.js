@@ -2065,6 +2065,9 @@
       box.style.top = `${block.rect.top * 100}%`;
       box.style.width = `${Math.max(2, (block.rect.right - block.rect.left) * 100)}%`;
       box.style.height = `${Math.max(1.4, (block.rect.bottom - block.rect.top) * 100)}%`;
+      // Al editar, el cuadro crece con el texto (ver .edit-box.selected) y nunca queda más chico que el original.
+      box.style.minWidth = box.style.width;
+      box.style.minHeight = box.style.height;
 
       box.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -2168,6 +2171,7 @@
             font_size_pt: block.font_size_pt,
             color_rgba: block.color_rgba,
             style: textStyleOf(block),
+            group_indices: block.group_indices || [],
           });
           state.app = res.state;
           const t = activeTab();
@@ -2200,6 +2204,7 @@
           font_size_pt: block.font_size_pt,
           color_rgba: block.color_rgba,
           style: textStyleOf(block),
+          group_indices: block.group_indices || [],
         });
         state.app = res.state;
         const t = activeTab();
@@ -2774,7 +2779,11 @@
     $("update-version-summary").textContent = info.has_update
       ? `Versión actual: ${info.current_version} → Nueva versión: ${info.latest_version}`
       : `Tienes instalada la última versión (${info.current_version}).`;
-    $("update-notes").textContent = info.notes || "Sin notas adicionales.";
+    // Las notas vienen en Markdown: se quitan las marcas para leerlas como texto.
+    $("update-notes").textContent = (info.notes || "Sin notas adicionales.")
+      .replace(/\*\*(.+?)\*\*/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/^#{1,6}\s*/gm, "");
     const installBtn = $("btn-update-install");
     const dlUrl = info.installer_url || info.portable_url;
     installBtn.classList.toggle("hidden", !info.has_update || !dlUrl);

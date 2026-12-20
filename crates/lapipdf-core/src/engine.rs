@@ -240,6 +240,10 @@ pub struct EditableTextBlock {
     pub is_serif: bool,
     pub is_mono: bool,
     pub color_rgba: [u8; 4],
+    /// Objetos de texto nativos que forman esta línea, ordenados de izquierda a derecha.
+    /// Los PDF de Chrome/Edge guardan cada letra por separado; se agrupan para editar la línea entera.
+    #[serde(default)]
+    pub group_indices: Vec<usize>,
 }
 
 /// Estilo tipográfico con el que escribir texto nuevo o reemplazado. Se intenta usar la misma
@@ -314,6 +318,24 @@ pub trait PdfDocument {
         page_index: usize,
         object_index: usize,
         new_text: &str,
+    ) -> Result<(), PdfError>;
+
+    /// Reemplaza una línea formada por varios objetos de texto (ver `group_indices`): deja el primero
+    /// con el texto nuevo (conservando su fuente) y quita el resto.
+    fn edit_native_text_group(
+        &mut self,
+        page_index: usize,
+        object_indices: &[usize],
+        new_text: &str,
+    ) -> Result<(), PdfError>;
+
+    /// Mueve juntos todos los objetos de una línea agrupada.
+    fn move_native_text_group(
+        &mut self,
+        page_index: usize,
+        object_indices: &[usize],
+        dx_norm: f32,
+        dy_norm: f32,
     ) -> Result<(), PdfError>;
 
     /// Move a native PDF text object in-place by normalized page deltas (top-left coordinates).

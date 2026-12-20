@@ -447,13 +447,18 @@ impl BackendState {
         font_size_pt: f32,
         color_rgba: [u8; 4],
         style: &TextStyle,
+        group_indices: &[usize],
     ) -> Result<u64, String> {
         let tab = self
             .tab_by_id_mut(tab_id)
             .ok_or_else(|| "Pestaña no encontrada".to_string())?;
         tab.push_undo_snapshot();
 
-        let native_ok = if let Some(obj_idx) = object_index {
+        let native_ok = if group_indices.len() > 1 {
+            tab.doc
+                .edit_native_text_group(page_idx, group_indices, new_text)
+                .is_ok()
+        } else if let Some(obj_idx) = object_index {
             tab.doc
                 .edit_native_text_object(page_idx, obj_idx, new_text)
                 .is_ok()
@@ -492,13 +497,18 @@ impl BackendState {
         font_size_pt: f32,
         color_rgba: [u8; 4],
         style: &TextStyle,
+        group_indices: &[usize],
     ) -> Result<u64, String> {
         let tab = self
             .tab_by_id_mut(tab_id)
             .ok_or_else(|| "Pestaña no encontrada".to_string())?;
         tab.push_undo_snapshot();
 
-        if let Some(obj_idx) = object_index {
+        if group_indices.len() > 1 {
+            tab.doc
+                .move_native_text_group(page_idx, group_indices, dx_norm, dy_norm)
+                .map_err(|e| e.to_string())?;
+        } else if let Some(obj_idx) = object_index {
             tab.doc
                 .move_native_text_object(page_idx, obj_idx, dx_norm, dy_norm)
                 .map_err(|e| e.to_string())?;
