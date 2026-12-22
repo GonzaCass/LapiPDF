@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use lapipdf_core::{
     sample_pdf::generate_sample_pdf, AttachmentInfo, DocumentMetadata, EditableTextBlock,
-    NormalizedRect, OutlineItem, PageRotation, PageSize, PdfDocument, PdfEngine, PdfError,
+    NormalizedRect, OutlineItem, PageNote, PageRotation, PageSize, PdfDocument, PdfEngine, PdfError,
     PdfiumEngine, RenderOptions, SearchMatch, SearchOptions, TextStyle,
 };
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,18 @@ pub struct PageComment {
     pub norm_x: f32,
     pub norm_y: f32,
     pub text: String,
+}
+
+impl PageComment {
+    fn new(page_index: usize, note: PageNote) -> Self {
+        Self {
+            id: format!("{page_index}:{}", note.index),
+            page_index,
+            norm_x: note.norm_x,
+            norm_y: note.norm_y,
+            text: note.text,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -117,12 +129,6 @@ pub struct AppStateDto {
     pub favorite_tools: Vec<String>,
 }
 
-/// Un paso de deshacer: el PDF y las notas, que viven fuera del archivo.
-pub struct Snapshot {
-    bytes: Vec<u8>,
-    comments: Vec<PageComment>,
-}
-
 pub struct OpenTab {
     pub id: u64,
     pub title: String,
@@ -135,19 +141,25 @@ pub struct OpenTab {
     pub metadata: DocumentMetadata,
     pub attachments: Vec<AttachmentInfo>,
     pub comments: Vec<PageComment>,
-    pub undo_stack: Vec<Snapshot>,
-    pub redo_stack: Vec<Snapshot>,
+    pub undo_stack: Vec<Vec<u8>>,
+    pub redo_stack: Vec<Vec<u8>>,
 }
 
 impl OpenTab {
     pub fn refresh_structure(&mut self) {
         let count = self.doc.page_count();
         let mut sizes = Vec::with_capacity(count);
+        self.comments.clear();
         for i in 0..count {
-            sizes.push(self.doc.page_size(i).unwrap_or(PageSize {
-                width_pt: 595.0,
-                height_pt: 842.0,
-            }));
+            let (size, notes) = self.doc.page_summary(i).unwrap_or((
+                PageSize {
+                    width_pt: 595.0,
+                    height_pt: 842.0,
+                },
+                Vec::new(),
+            ));
+            sizes.push(size);
+            self.comments.extend(notes.into_iter().map(|n| PageComment::new(i, n)));
         }
         self.page_sizes = sizes;
         self.outline = self.doc.outline();
@@ -155,32 +167,19 @@ impl OpenTab {
         self.attachments = self.doc.attachments();
     }
 
-    /// Vuelve las notas a sus páginas de ese momento; las agregadas después se conservan.
-    fn restore_comments(&mut self, mut saved: Vec<PageComment>) {
-        for c in self.comments.drain(..) {
-            if !saved.iter().any(|s| s.id == c.id) {
-                saved.push(c);
-            }
-        }
-        let last = self.doc.page_count().saturating_sub(1);
-        saved.iter_mut().for_each(|c| c.page_index = c.page_index.min(last));
-        self.comments = saved;
-    }
-
-    /// Las notas siguen a su página: `new_index` da el lugar nuevo, o `None` si se eliminó.
-    fn move_comments(&mut self, new_index: impl Fn(usize) -> Option<usize>) {
-        self.comments.retain_mut(|c| match new_index(c.page_index) {
-            Some(i) => {
-                c.page_index = i;
-                true
-            }
-            None => false,
-        });
+    /// Vuelve a leer las notas de una sola página.
+    fn refresh_comments(&mut self, page_idx: usize) {
+        let notes = self.doc.page_summary(page_idx).map(|(_, n)| n).unwrap_or_default();
+        self.comments.retain(|c| c.page_index != page_idx);
+        self.comments.extend(notes.into_iter().map(|n| PageComment::new(page_idx, n)));
+        self.comments.sort_by_key(|c| c.page_index);
+        self.modified = true;
+        self.revision += 1;
     }
 
     pub fn push_undo_snapshot(&mut self) {
         if let Ok(bytes) = self.doc.save_to_bytes() {
-            self.undo_stack.push(Snapshot { bytes, comments: self.comments.clone() });
+            self.undo_stack.push(bytes);
             if self.undo_stack.len() > MAX_UNDO_HISTORY {
                 self.undo_stack.remove(0);
             }
@@ -363,13 +362,12 @@ impl BackendState {
             return Ok(false);
         };
         if let Ok(cur_bytes) = tab.doc.save_to_bytes() {
-            tab.redo_stack.push(Snapshot { bytes: cur_bytes, comments: tab.comments.clone() });
+            tab.redo_stack.push(cur_bytes);
         }
         let restored = engine
-            .open_bytes(prev.bytes, None)
+            .open_bytes(prev, None)
             .map_err(|e| e.to_string())?;
         tab.doc = restored;
-        tab.restore_comments(prev.comments);
         tab.refresh_structure();
         tab.modified = true;
         tab.revision += 1;
@@ -391,13 +389,12 @@ impl BackendState {
             return Ok(false);
         };
         if let Ok(cur_bytes) = tab.doc.save_to_bytes() {
-            tab.undo_stack.push(Snapshot { bytes: cur_bytes, comments: tab.comments.clone() });
+            tab.undo_stack.push(cur_bytes);
         }
         let restored = engine
-            .open_bytes(next.bytes, None)
+            .open_bytes(next, None)
             .map_err(|e| e.to_string())?;
         tab.doc = restored;
-        tab.restore_comments(next.comments);
         tab.refresh_structure();
         tab.modified = true;
         tab.revision += 1;
@@ -776,7 +773,6 @@ impl BackendState {
         tab.doc
             .insert_blank_page(insert_at, ref_sz.width_pt, ref_sz.height_pt)
             .map_err(|e| e.to_string())?;
-        tab.move_comments(|i| Some(if i >= insert_at { i + 1 } else { i }));
         tab.refresh_structure();
         tab.modified = true;
         tab.revision += 1;
@@ -789,11 +785,6 @@ impl BackendState {
             .ok_or_else(|| "Pestaña no encontrada".to_string())?;
         tab.push_undo_snapshot();
         tab.doc.delete_page(page_idx).map_err(|e| e.to_string())?;
-        tab.move_comments(|i| match i.cmp(&page_idx) {
-            std::cmp::Ordering::Less => Some(i),
-            std::cmp::Ordering::Equal => None,
-            std::cmp::Ordering::Greater => Some(i - 1),
-        });
         tab.refresh_structure();
         tab.modified = true;
         tab.revision += 1;
@@ -870,17 +861,6 @@ impl BackendState {
         tab.doc
             .reorder_page(from_index, to_index)
             .map_err(|e| e.to_string())?;
-        tab.move_comments(|i| {
-            Some(if i == from_index {
-                to_index
-            } else if from_index < i && i <= to_index {
-                i - 1
-            } else if to_index <= i && i < from_index {
-                i + 1
-            } else {
-                i
-            })
-        });
         tab.refresh_structure();
         tab.modified = true;
         tab.revision += 1;
@@ -914,7 +894,6 @@ impl BackendState {
         tab.doc
             .duplicate_page(page_idx)
             .map_err(|e| e.to_string())?;
-        tab.move_comments(|i| Some(if i > page_idx { i + 1 } else { i }));
         tab.refresh_structure();
         tab.modified = true;
         tab.revision += 1;
@@ -1063,30 +1042,28 @@ impl BackendState {
         let tab = self
             .tab_by_id_mut(tab_id)
             .ok_or_else(|| "Pestaña no encontrada".to_string())?;
-        let id = format!(
-            "c_{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0)
-        );
-        tab.comments.push(PageComment {
-            id,
-            page_index: page_idx,
-            norm_x,
-            norm_y,
-            text,
-        });
+        tab.push_undo_snapshot();
+        tab.doc
+            .add_note(page_idx, norm_x, norm_y, &text)
+            .map_err(|e| e.to_string())?;
+        tab.refresh_comments(page_idx);
         Ok(())
     }
 
-    pub fn delete_comment(&mut self, tab_id: u64, comment_id: &str) {
-        if let Some(tab) = self.tab_by_id_mut(tab_id) {
-            for step in tab.undo_stack.iter_mut().chain(tab.redo_stack.iter_mut()) {
-                step.comments.retain(|c| c.id != comment_id);
-            }
-            tab.comments.retain(|c| c.id != comment_id);
-        }
+    pub fn delete_comment(&mut self, tab_id: u64, comment_id: &str) -> Result<(), String> {
+        let tab = self
+            .tab_by_id_mut(tab_id)
+            .ok_or_else(|| "Pestaña no encontrada".to_string())?;
+        let (page_idx, note_idx) = comment_id
+            .split_once(':')
+            .and_then(|(p, n)| Some((p.parse().ok()?, n.parse().ok()?)))
+            .ok_or_else(|| "Esa nota ya no existe.".to_string())?;
+        tab.push_undo_snapshot();
+        tab.doc
+            .delete_note(page_idx, note_idx)
+            .map_err(|e| e.to_string())?;
+        tab.refresh_comments(page_idx);
+        Ok(())
     }
 
     pub fn extract_attachment_dialog(

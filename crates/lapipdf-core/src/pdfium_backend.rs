@@ -5,7 +5,7 @@ use pdfium_render::prelude::*;
 
 use crate::engine::{
     AttachmentInfo, CharBox, DocumentMetadata, EditableTextBlock, NormalizedRect, OutlineItem,
-    PageRotation, PageSize, PdfDocument, PdfEngine, PdfError, RenderOptions, RenderedPage,
+    PageNote, PageRotation, PageSize, PdfDocument, PdfEngine, PdfError, RenderOptions, RenderedPage,
     SearchMatch, SearchOptions, TextStyle,
 };
 use crate::fonts;
@@ -104,6 +104,43 @@ fn font_name_of(font: &PdfFont) -> String {
     } else {
         name
     }
+}
+
+/// Caja visible de la página sin girar: izquierda, abajo, ancho y alto en puntos.
+fn page_box(page: &PdfPage) -> (f32, f32, f32, f32) {
+    match page.boundaries().bounding() {
+        Ok(b) => (
+            b.bounds.left().value,
+            b.bounds.bottom().value,
+            b.bounds.width().value.max(1.0),
+            b.bounds.height().value.max(1.0),
+        ),
+        Err(_) => (0.0, 0.0, page.width().value.max(1.0), page.height().value.max(1.0)),
+    }
+}
+
+/// Punto del PDF -> posición en la página como se ve (0 a 1), contando su giro.
+fn point_to_view(page: &PdfPage, x: f32, y: f32) -> (f32, f32) {
+    let (left, bottom, w, h) = page_box(page);
+    let (u, v) = ((x - left) / w, 1.0 - (y - bottom) / h);
+    match page.rotation().unwrap_or(PdfPageRenderRotation::None) {
+        PdfPageRenderRotation::None => (u, v),
+        PdfPageRenderRotation::Degrees90 => (1.0 - v, u),
+        PdfPageRenderRotation::Degrees180 => (1.0 - u, 1.0 - v),
+        PdfPageRenderRotation::Degrees270 => (v, 1.0 - u),
+    }
+}
+
+/// Inversa de [`point_to_view`].
+fn point_from_view(page: &PdfPage, vx: f32, vy: f32) -> (f32, f32) {
+    let (left, bottom, w, h) = page_box(page);
+    let (u, v) = match page.rotation().unwrap_or(PdfPageRenderRotation::None) {
+        PdfPageRenderRotation::None => (vx, vy),
+        PdfPageRenderRotation::Degrees90 => (vy, 1.0 - vx),
+        PdfPageRenderRotation::Degrees180 => (1.0 - vx, 1.0 - vy),
+        PdfPageRenderRotation::Degrees270 => (1.0 - vy, vx),
+    };
+    (left + u * w, bottom + (1.0 - v) * h)
 }
 
 thread_local! {
@@ -413,6 +450,13 @@ impl PdfiumDocument {
 }
 
 impl PdfiumDocument {
+    fn page_at(&self, page_index: usize) -> Result<PdfPage<'_>, PdfError> {
+        u16::try_from(page_index)
+            .ok()
+            .and_then(|i| self.doc.pages().get(i).ok())
+            .ok_or(PdfError::InvalidPage(page_index))
+    }
+
     /// Copia una página dentro del mismo documento, pasando por uno temporal.
     fn insert_copy_of_page(&mut self, from: usize, at: usize) -> Result<(), PdfError> {
         let from = u16::try_from(from).map_err(|_| PdfError::InvalidPage(from))?;
@@ -1600,6 +1644,57 @@ impl PdfDocument for PdfiumDocument {
                 .map_err(|e| PdfError::EditFailed(e.to_string()))?;
         }
         Ok(())
+    }
+
+    fn page_summary(&self, page_index: usize) -> Result<(PageSize, Vec<PageNote>), PdfError> {
+        let page = self.page_at(page_index)?;
+        let size = PageSize {
+            width_pt: page.width().value,
+            height_pt: page.height().value,
+        };
+        let mut notes = Vec::new();
+        for (index, annotation) in page.annotations().iter().enumerate() {
+            let Some(note) = annotation.as_text_annotation() else {
+                continue;
+            };
+            let (Some(text), Ok(rect)) = (note.contents(), note.bounds()) else {
+                continue;
+            };
+            if text.trim().is_empty() {
+                continue;
+            }
+            let (norm_x, norm_y) = point_to_view(
+                &page,
+                (rect.left().value + rect.right().value) / 2.0,
+                (rect.bottom().value + rect.top().value) / 2.0,
+            );
+            notes.push(PageNote { index, norm_x, norm_y, text });
+        }
+        Ok((size, notes))
+    }
+
+    fn add_note(&mut self, page_index: usize, norm_x: f32, norm_y: f32, text: &str) -> Result<(), PdfError> {
+        const HALF: f32 = 10.0;
+        let mut page = self.page_at(page_index)?;
+        let (x, y) = point_from_view(&page, norm_x, norm_y);
+        let mut note = page
+            .annotations_mut()
+            .create_text_annotation(text)
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        note.set_bounds(PdfRect::new_from_values(y - HALF, x - HALF, y + HALF, x + HALF))
+            .map_err(|e| PdfError::EditFailed(e.to_string()))
+    }
+
+    fn delete_note(&mut self, page_index: usize, note_index: usize) -> Result<(), PdfError> {
+        let mut page = self.page_at(page_index)?;
+        let note = u32::try_from(note_index)
+            .ok()
+            .and_then(|i| page.annotations().get(i as _).ok())
+            .filter(|a| a.as_text_annotation().is_some())
+            .ok_or_else(|| PdfError::EditFailed("Esa nota ya no existe.".to_string()))?;
+        page.annotations_mut()
+            .delete_annotation(note)
+            .map_err(|e| PdfError::EditFailed(e.to_string()))
     }
 
     fn attachments(&self) -> Vec<AttachmentInfo> {

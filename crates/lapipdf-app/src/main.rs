@@ -881,7 +881,10 @@ fn handle_worker_req(
                 return WorkerResp::err(400, "JSON inválido");
             };
             match state.add_comment(p.tab_id, p.page_index, p.norm_x, p.norm_y, p.text) {
-                Ok(()) => WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() })),
+                Ok(()) => {
+                    update_window_title(state, proxy);
+                    WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
+                }
                 Err(e) => WorkerResp::err(500, e),
             }
         }
@@ -890,8 +893,13 @@ fn handle_worker_req(
             let Ok(p) = serde_json::from_slice::<DeleteCommentReq>(&req.body) else {
                 return WorkerResp::err(400, "JSON inválido");
             };
-            state.delete_comment(p.tab_id, &p.comment_id);
-            WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
+            match state.delete_comment(p.tab_id, &p.comment_id) {
+                Ok(()) => {
+                    update_window_title(state, proxy);
+                    WorkerResp::ok_json(serde_json::json!({ "state": state.snapshot() }))
+                }
+                Err(e) => WorkerResp::err(500, e),
+            }
         }
 
         ("POST", ["api", "extract-attachment"]) => {

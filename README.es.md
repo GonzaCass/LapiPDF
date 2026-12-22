@@ -17,7 +17,7 @@
 - **Interfaz de 3 paneles y Catálogo buscable de herramientas**: Panel izquierdo **Herramientas ▾** con búsqueda en vivo, 6 categorías y **Favoritos** persistentes; lienzo central con barra contextual; e inspector derecho unificado de 4 pestañas (**Páginas**, **Índice**, **Notas** y **Adjuntos**).
 - **Crear y convertir**: Crea PDFs en blanco (A4), convierte imágenes (`PNG`/`JPG`/`BMP`/`WEBP`) a PDF multipágina e inserta imágenes redimensionables sobre cualquier página.
 - **Censura permanente y Marcas de agua**: Censura texto o áreas de forma permanente (elimina el texto nativo subyacente y coloca una barra negra opaca) y aplica marcas de agua en todo el documento.
-- **Notas adhesivas y Medición calibrada**: Coloca comentarios numerados sincronizados con el panel **Notas** y mide distancias reales (`mm`, `cm`, `in`, `pt`) y ángulos sobre la página.
+- **Notas adhesivas y Medición calibrada**: Coloca notas numeradas, que se guardan dentro del PDF como anotaciones estándar y se listan en el panel **Notas**, y mide distancias reales (`mm`, `cm`, `in`, `pt`) y ángulos sobre la página.
 - **Adjuntos incrustados**: Lista y extrae archivos adjuntos incluidos dentro del PDF desde la pestaña **Adjuntos**.
 - **Edición directa de texto conservando la fuente original**: Pulsa **Editar texto** para editar y mover texto directamente sobre la página (in-place con PDFium) manteniendo tipografía, tamaño, peso y color originales.
 - **Reconocimiento de texto (OCR offline)**: Integrado con el motor nativo de Windows (`Windows.Media.Ocr`) para reconocer y editar texto incluso en PDFs escaneados.
@@ -36,8 +36,8 @@
 
 Descarga la última versión estable desde [GitHub Releases](https://github.com/GonzaCass/LapiPDF/releases/latest):
 
-- **Instalador Windows**: `LapiPDF-Setup-0.9.0.exe`
-- **Versión Portable (ZIP)**: `LapiPDF-0.9.0-Portable.zip`
+- **Instalador Windows**: `LapiPDF-Setup-0.9.1.exe`
+- **Versión Portable (ZIP)**: `LapiPDF-0.9.1-Portable.zip`
 
 ## Arquitectura
 

@@ -262,6 +262,17 @@ pub struct TextStyle {
     pub is_mono: bool,
 }
 
+/// Nota adhesiva (anotación `Text` del PDF). La posición es el centro del ícono en la página
+/// tal como se ve, de 0 a 1 desde arriba a la izquierda.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageNote {
+    /// Lugar en la lista de anotaciones de la página: vale hasta el próximo cambio.
+    pub index: usize,
+    pub norm_x: f32,
+    pub norm_y: f32,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AttachmentInfo {
     pub index: usize,
@@ -455,6 +466,15 @@ pub trait PdfDocument {
 
     /// Apply a translucent text watermark across every page of the document.
     fn add_watermark(&mut self, text: &str, color_rgba: [u8; 4]) -> Result<(), PdfError>;
+
+    /// Tamaño y notas de una página, en una sola lectura.
+    fn page_summary(&self, page_index: usize) -> Result<(PageSize, Vec<PageNote>), PdfError>;
+
+    /// Agrega una nota adhesiva que se guarda dentro del PDF.
+    fn add_note(&mut self, page_index: usize, norm_x: f32, norm_y: f32, text: &str) -> Result<(), PdfError>;
+
+    /// Elimina la nota `note_index` (ver [`PageNote::index`]).
+    fn delete_note(&mut self, page_index: usize, note_index: usize) -> Result<(), PdfError>;
 
     /// List embedded file attachments inside the PDF.
     fn attachments(&self) -> Vec<AttachmentInfo>;

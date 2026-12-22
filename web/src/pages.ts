@@ -265,16 +265,25 @@ function refreshPageImage(tab: Tab, pageIdx: number) {
   render();
 }
 
+/** Con la vista girada, pasa un punto de la pantalla a la página (o al revés, con `back`). */
+function turnPoint([x, y]: [number, number], back = false): [number, number] {
+  const turn = back ? state.rotation : (360 - state.rotation) % 360;
+  return turn === 90 ? [1 - y, x] : turn === 180 ? [1 - x, 1 - y] : turn === 270 ? [y, 1 - x] : [x, y];
+}
+
 function renderCommentsOnPage(overlay: Element, tab: Tab, pageIdx: number) {
   overlay.querySelectorAll(".comment-pin").forEach((el) => el.remove());
   const comments = (tab.comments || []).filter((c) => c.page_index === pageIdx);
   comments.forEach((c, idx) => {
     const pin = document.createElement("div");
     pin.className = "comment-pin";
-    pin.style.left = `${c.norm_x * 100}%`;
-    pin.style.top = `${c.norm_y * 100}%`;
+    const [x, y] = turnPoint([c.norm_x, c.norm_y], true);
+    pin.style.left = `${x * 100}%`;
+    pin.style.top = `${y * 100}%`;
+    pin.style.setProperty("--size", `${20 * (96 / 72) * state.zoom}px`);
     pin.title = c.text;
-    pin.textContent = String(idx + 1);
+    // El ícono es parte del PDF; acá va solo el número y la zona para hacer clic.
+    pin.innerHTML = `<b>${idx + 1}</b>`;
     pin.onclick = (e) => {
       e.stopPropagation();
       openSide("comments");
@@ -297,16 +306,17 @@ function setupOverlayInteractions(overlay: HTMLElement, tab: Tab, pageIdx: numbe
 
     // Nota
     if (state.tool === "comment") {
+      const [nx, ny] = turnPoint([sx, sy]);
       askText("Agregar una nota", "Texto de la nota", "Agregar").then(text => text?.trim() ? post("add-comment", {
         tab_id: tab.id,
         page_index: pageIdx,
-        norm_x: sx,
-        norm_y: sy,
+        norm_x: nx,
+        norm_y: ny,
         text: text.trim(),
       })
         .then(() => {
           renderCommentsOnPage(overlay, activeTab()!, pageIdx);
-          render();
+          refreshPageImage(activeTab()!, pageIdx);
           toast("Nota agregada");
         })
         .catch(toastError) : undefined);
