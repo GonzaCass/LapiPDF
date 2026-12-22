@@ -26,10 +26,8 @@ use wry::WebViewBuilderExtWindows;
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const INDEX_HTML: &str = include_str!("../assets/ui/index.html");
-const STYLE_CSS: &str = include_str!("../assets/ui/style.css");
+const APP_CSS: &str = include_str!("../assets/ui/app.css");
 const APP_JS: &str = include_str!("../assets/ui/app.js");
-const KIT_CSS: &str = include_str!("../assets/ui/lapi-kit.css");
-const CHROME_JS: &str = include_str!("../assets/ui/window-chrome.js");
 
 enum UserEvent {
     FilesDropped(Vec<PathBuf>),
@@ -1157,15 +1155,13 @@ fn main() {
                     "/" | "" | "/index.html" => {
                         Some(("text/html; charset=utf-8", INDEX_HTML.as_bytes().to_vec()))
                     }
-                    "/style.css" => {
-                        Some(("text/css; charset=utf-8", STYLE_CSS.as_bytes().to_vec()))
+                    "/app.css" => {
+                        Some(("text/css; charset=utf-8", APP_CSS.as_bytes().to_vec()))
                     }
                     "/app.js" => {
                         Some(("application/javascript; charset=utf-8", APP_JS.as_bytes().to_vec()))
                     }
                     "/icon.png" => Some(("image/png", APP_ICON_PNG.to_vec())),
-                    "/lapi-kit.css" => Some(("text/css; charset=utf-8", KIT_CSS.as_bytes().to_vec())),
-                    "/window-chrome.js" => Some(("application/javascript; charset=utf-8", CHROME_JS.as_bytes().to_vec())),
                     _ => None,
                 };
                 if let Some((ct, bytes)) = static_resp {

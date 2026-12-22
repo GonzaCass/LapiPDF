@@ -19,7 +19,7 @@
 - **Permanent Redaction & Watermarks**: Redact sensitive text/areas permanently (removes intersecting native text + opaque black bar) and apply watermarks across all pages.
 - **Sticky-note Comments & Calibrated Measure**: Place numbered sticky notes synchronized with the right **Comments** panel, and measure real distances (`mm`, `cm`, `in`, `pt`) and angles directly on the page.
 - **Embedded Attachments**: Inspect and extract files attached inside PDF documents from the **Attachments** tab.
-- **In-place text editing preserving original fonts**: Click **Edit PDF** to edit and move text directly on the page (via PDFium in-place text objects) while keeping the original font, size, weight, and color.
+- **In-place text editing preserving original fonts**: Click **Editar texto** to edit and move text directly on the page (via PDFium in-place text objects) while keeping the original font, size, weight, and color.
 - **Built-in offline OCR**: Powered by Windows' native `Windows.Media.Ocr` engine to recognize and edit text even in scanned PDFs.
 - **Interactive signatures**: Create signatures by drawing on a pad, typing in cursive, or importing an image; place them on any page, move them, and resize them interactively from the corners.
 - **Physical virtual ruler**: Inspired by Windows Snipping Tool — drag anywhere, rotate with the mouse wheel, and snap pen or highlighter strokes dead-straight along its edges.
@@ -36,8 +36,8 @@
 
 Get the latest stable build from [GitHub Releases](https://github.com/GonzaCass/LapiPDF/releases/latest):
 
-- **Windows Installer**: `LapiPDF-Setup-0.8.2.exe`
-- **Portable Windows ZIP**: `LapiPDF-0.8.2-Portable.zip`
+- **Windows Installer**: `LapiPDF-Setup-0.9.0.exe`
+- **Portable Windows ZIP**: `LapiPDF-0.9.0-Portable.zip`
 
 ## Architecture
 
@@ -53,6 +53,8 @@ Get the latest stable build from [GitHub Releases](https://github.com/GonzaCass/
 ```bash
 cargo build --release
 ```
+
+The interface is built with React and Tailwind in `web/`. Its output is committed in `crates/lapipdf-app/assets/ui`, so you only need Node to change it: run `npm install` and `npm run build` inside `web/`, then `cargo build`.
 
 ## Keyboard Shortcuts
 

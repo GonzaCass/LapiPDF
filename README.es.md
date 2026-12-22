@@ -19,7 +19,7 @@
 - **Censura permanente y Marcas de agua**: Censura texto o áreas de forma permanente (elimina el texto nativo subyacente y coloca una barra negra opaca) y aplica marcas de agua en todo el documento.
 - **Notas adhesivas y Medición calibrada**: Coloca comentarios numerados sincronizados con el panel **Notas** y mide distancias reales (`mm`, `cm`, `in`, `pt`) y ángulos sobre la página.
 - **Adjuntos incrustados**: Lista y extrae archivos adjuntos incluidos dentro del PDF desde la pestaña **Adjuntos**.
-- **Edición directa de texto conservando la fuente original**: Pulsa **Editar PDF** para editar y mover texto directamente sobre la página (in-place con PDFium) manteniendo tipografía, tamaño, peso y color originales.
+- **Edición directa de texto conservando la fuente original**: Pulsa **Editar texto** para editar y mover texto directamente sobre la página (in-place con PDFium) manteniendo tipografía, tamaño, peso y color originales.
 - **Reconocimiento de texto (OCR offline)**: Integrado con el motor nativo de Windows (`Windows.Media.Ocr`) para reconocer y editar texto incluso en PDFs escaneados.
 - **Firmas interactivas**: Crea firmas dibujadas a mano alzada, escritas en cursiva o desde imagen; colócalas sobre el documento, muévelas y ajusta su tamaño desde las esquinas con el mouse.
 - **Regla física interactiva**: Estilo *Recortes de Windows* — arrástrala, gírala con la rueda del mouse y acopla trazos de lápiz o resaltador en línea recta perfecta.
@@ -36,8 +36,8 @@
 
 Descarga la última versión estable desde [GitHub Releases](https://github.com/GonzaCass/LapiPDF/releases/latest):
 
-- **Instalador Windows**: `LapiPDF-Setup-0.8.2.exe`
-- **Versión Portable (ZIP)**: `LapiPDF-0.8.2-Portable.zip`
+- **Instalador Windows**: `LapiPDF-Setup-0.9.0.exe`
+- **Versión Portable (ZIP)**: `LapiPDF-0.9.0-Portable.zip`
 
 ## Arquitectura
 
@@ -53,6 +53,8 @@ Descarga la última versión estable desde [GitHub Releases](https://github.com/
 ```bash
 cargo build --release
 ```
+
+La interfaz está hecha con React y Tailwind en `web/`. El resultado ya viene en `crates/lapipdf-app/assets/ui`, así que Node solo hace falta para cambiarla: `npm install` y `npm run build` dentro de `web/`, y después `cargo build`.
 
 ## Atajos de teclado
 

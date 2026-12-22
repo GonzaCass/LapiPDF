@@ -412,6 +412,25 @@ impl PdfiumDocument {
     }
 }
 
+impl PdfiumDocument {
+    /// Copia una página dentro del mismo documento, pasando por uno temporal.
+    fn insert_copy_of_page(&mut self, from: usize, at: usize) -> Result<(), PdfError> {
+        let from = u16::try_from(from).map_err(|_| PdfError::InvalidPage(from))?;
+        let at = u16::try_from(at).map_err(|_| PdfError::InvalidPage(at))?;
+        let mut single = init_pdfium()?
+            .create_new_pdf()
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        single
+            .pages_mut()
+            .copy_page_from_document(&self.doc, from, 0)
+            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
+        self.doc
+            .pages_mut()
+            .copy_page_from_document(&single, 0, at)
+            .map_err(|e| PdfError::EditFailed(e.to_string()))
+    }
+}
+
 impl PdfDocument for PdfiumDocument {
     fn page_count(&self) -> usize {
         self.doc.pages().len() as usize
@@ -1387,22 +1406,11 @@ impl PdfDocument for PdfiumDocument {
         if from_index == to_index {
             return Ok(());
         }
-        let mut order: Vec<usize> = (0..count).collect();
-        let moved = order.remove(from_index);
-        order.insert(to_index, moved);
-
-        let pdfium = init_pdfium()?;
-        let mut new_doc = pdfium
-            .create_new_pdf()
-            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
-        for (dst, &src) in order.iter().enumerate() {
-            new_doc
-                .pages_mut()
-                .copy_page_from_document(&self.doc, src as u16, dst as u16)
-                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
-        }
-        self.doc = new_doc;
-        Ok(())
+        // La página se inserta en el lugar nuevo y se saca del viejo. Rearmar el documento
+        // entero perdía el índice, los adjuntos y los datos del autor.
+        let forward = to_index > from_index;
+        self.insert_copy_of_page(from_index, if forward { to_index + 1 } else { to_index })?;
+        self.delete_page(if forward { from_index } else { from_index + 1 })
     }
 
     fn rotate_single_page(&mut self, page_index: usize, delta_cw_90: i32) -> Result<(), PdfError> {
@@ -1433,27 +1441,7 @@ impl PdfDocument for PdfiumDocument {
         if page_index >= count {
             return Err(PdfError::InvalidPage(page_index));
         }
-        let pdfium = init_pdfium()?;
-        let mut new_doc = pdfium
-            .create_new_pdf()
-            .map_err(|e| PdfError::EditFailed(e.to_string()))?;
-        let mut dst = 0u16;
-        for src in 0..count {
-            new_doc
-                .pages_mut()
-                .copy_page_from_document(&self.doc, src as u16, dst)
-                .map_err(|e| PdfError::EditFailed(e.to_string()))?;
-            dst += 1;
-            if src == page_index {
-                new_doc
-                    .pages_mut()
-                    .copy_page_from_document(&self.doc, src as u16, dst)
-                    .map_err(|e| PdfError::EditFailed(e.to_string()))?;
-                dst += 1;
-            }
-        }
-        self.doc = new_doc;
-        Ok(())
+        self.insert_copy_of_page(page_index, page_index + 1)
     }
 
     fn extract_pages_to_file(
